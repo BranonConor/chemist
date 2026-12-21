@@ -12,25 +12,26 @@ Designers and product managers working with engineers in Copilot need to compare
 
 ## Product Purpose
 
-Help people try a findings-footer experiment and follow the work without managing every step. Keep the designs, decisions, measurement and results together. Let a person use either chat or the canvas to make the next decision.
+Help a team run real A/B/C UI experiments and follow the work without managing every step. Keep the brief, designs, PRs, decisions, measurement and results together. Start the brief in chat; let a person use either chat or the canvas to make the next decision.
 
 ## Operating Context
 
-This trial belongs to one Copilot conversation, not a repository or a global installation. It compares the current button, a new label, and a hint. The goal is a new finding opened within ten minutes of seeing the footer, not a click.
+An experiment belongs to one Copilot conversation, not a repository or a global installation. Every brief has a title, hypothesis, success metric, audience, where the UI lives and three variants. A variant is a name, a one-line description and an optional reference. A is always what's live today; Copilot builds B and C, or reuses a PR someone already opened. The seeded example compares the current findings footer with a new label and a hint.
 
 ## Capabilities and Constraints
 
-Build, review and verify a local artifact with enrollment off. Distinguish merged changes from deployed changes. Invite 3% and then 30% of a synthetic staff roster only on approval. Keep assignment fixed when widening enrollment. Separate the rehearsal, interactive previews and simulated results. Produce Discussion and cleanup drafts, never publish them. No real users, feature flags, telemetry, repositories or deployment services are connected.
+Propose a build plan before any code: one PR per new variant, one for flag and assignment, one for tracking, and a size read per variant. Flag a variant that is really a new feature and suggest a smaller test. Build only after approval, then show each PR's status and who it waits on. Verify the deployed build with enrollment off. Distinguish merged changes from deployed changes. Invite 3% and then 30% of a synthetic staff roster only on approval. Keep assignment fixed when widening enrollment. Separate the rehearsal, interactive previews and results. Produce Discussion and cleanup drafts, never publish them. The interface reads as the production tool. This runtime is still a local runner: no real users, feature flags, telemetry, repositories or deployment services are connected.
 
 ## Brand Commitments
 
 Chemist pairs its geometric wordmark with a hand-drawn molecule in black and white. The six-sided head, cutout eyes and ring-shaped body carry through to the small icon. The canvas follows the system color scheme by default. Light, Dark and animation choices belong to this session, not the experiment.
 
-Use the same inked rings across previews and results. A pencil stroke marks the current tab, and the preview arrow only hits its target on a qualifying open. Keep the wordmark still. The larger character waves on opening and on request, with short, held poses between long rests while idle. Keep all drawings still with reduced motion or animations off.
+Use the same inked rings across previews and results. A pencil stroke marks the current tab, and the preview arrow only hits its target on a qualifying open. Keep the wordmark still. The larger character waves on opening and on request, with short, held poses between brief rests while idle. Keep all drawings still with reduced motion or animations off.
 
 ## Product Principles
 
-- Show the actual controls before asking for a decision.
+- Show the plan and the actual designs before asking for a decision.
+- Let the Designs tab grow with the run: described, then previewed, then live behind its flag.
 - Expand the current checkpoint. Show evidence for earlier work and the reason later stages are locked.
 - Let the runner handle preparation. Never infer consent for enrollment from successful checks.
 - Make each step reversible or preserve its history.

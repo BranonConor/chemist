@@ -4,41 +4,74 @@ import {assign, decide, rehearse, replay, simulate} from './engine.mjs'
 // These are the settings supported by the local engine, not live flag definitions.
 const assignment = {audience: 'staff', percent: 0, pilot: 3, expanded: 30, b: 33, cOfRemainder: 50}
 const events = {view: 'view', exposure: 'exposure', loaded: 'loaded', open: 'open', outcome: 'outcome', windowMs: 600_000}
-const arms = ['A', 'B', 'C']
-const required = [
-  {id: 'designs', label: 'Footer designs', detail: 'Build the three footers behind a disabled flag.'},
-  {id: 'assignment', label: 'Staff assignment', detail: 'Keep the same design for each participant as the pilot grows.'},
-  {id: 'events', label: 'Views and opens', detail: 'Record the first visible footer and any qualifying open.'},
-]
+export const arms = ['A', 'B', 'C']
+export const briefFields = ['title', 'hypothesis', 'goal', 'audience', 'surface']
 
-export function build({title, hypothesis, label, hint}, control) {
-  return {
-    title, hypothesis,
-    designs: {
-      A: {button: control, hint: null},
-      B: {button: label, hint: null},
-      C: {button: control, hint},
-    },
-    assignment: {...assignment},
-    events: {...events},
+// A rough size read from the one-line description. Quoted copy is ignored so a
+// label such as “Open the new page” doesn't count as building a page.
+const large = [
+  [/\b(multi[- ]?step|wizard|onboarding|flows?|workflows?)\b/i, 'only the first step'],
+  [/\bnew (pages?|screens?|views?|dashboards?)\b/i, 'the entry point that leads to it'],
+  [/\bnew (components?|features?|sections?|panels?)\b/i, 'one static version in the current layout'],
+  [/\bredesign/i, 'the one change you expect to matter most'],
+]
+const medium = /\b(layouts?|reorder\w*|move\w*|components?|modals?|dialogs?|menus?|tables?|filters?|sort\w*|banners?|cards?|tooltips?|empty states?|illustrations?|images?|icons?)\b/i
+
+export function size(description = '') {
+  const text = description.replace(/[“"‘][^”"’]*[”"’]/g, ' ')
+  for (const [pattern, example] of large) {
+    if (pattern.test(text)) {
+      return {size: 'Large', flag: 'Too big for one experiment',
+        alternative: `Test the smallest visible part first, e.g. ${example}.`}
+    }
   }
+  return {size: medium.test(text) ? 'Medium' : 'Small', flag: null, alternative: null}
+}
+
+function shorten(text, max = 48) {
+  if (text.length <= max) return text.replace(/[.\s]+$/, '')
+  const cut = text.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, '')}…`
+}
+
+const kinds = {
+  variant: v => v.pr
+    ? 'Reuse the linked PR. Copilot reviews it against the brief before merging.'
+    : 'Copilot writes this variant behind the experiment flag.',
+  flag: () => 'Keep each person in the same group as the pilot grows.',
+  tracking: goal => `Count each viewer once and record: ${goal}`,
+}
+
+// The plan is derived from the brief alone, so the same brief always proposes
+// the same PRs. A needs nothing built: it's what's live today.
+export function propose(plan) {
+  const variants = plan.variants.filter(v => v.id !== 'A').map(v => ({
+    id: v.id, kind: 'variant', linked: v.pr ?? null,
+    title: v.pr ? `Use linked PR for ${v.id}: ${v.name}` : `Build ${v.id}: ${v.name}`,
+    detail: kinds.variant(v), ...size(v.description),
+  }))
+  const quiet = {linked: null, size: null, flag: null, alternative: null}
+  return [
+    ...variants,
+    {id: 'assignment', kind: 'flag', title: 'Flag and assignment', detail: kinds.flag(), ...quiet},
+    {id: 'events', kind: 'tracking', title: `Tracking: ${shorten(plan.goal)}`, detail: kinds.tracking(plan.goal), ...quiet},
+  ]
+}
+
+export function build(plan) {
+  const designs = Object.fromEntries(plan.variants.map(v => [v.id, {
+    name: v.name, description: v.description, reference: v.reference ?? null, pr: v.pr ?? null,
+    preview: v.preview ? {button: v.preview.button, hint: v.preview.hint ?? null} : null,
+  }]))
+  const brief = Object.fromEntries(briefFields.map(key => [key, plan[key]]))
+  return {...brief, designs, assignment: {...assignment}, events: {...events}}
 }
 
 export function footer(artifact, arm) {
   if (arm !== null && !arms.includes(arm)) throw new RangeError('Expected A, B, C or null')
-  const {button, hint} = artifact.designs[arm ?? 'A']
-  return {button, hint}
-}
-
-function matchesBrief(artifact, plan, control) {
-  const {title, hypothesis, label, hint} = plan
-  return [title, hypothesis, label, hint, control].every(text => typeof text === 'string' && text.trim()) &&
-    label.trim() !== control.trim() && artifact?.title === title && artifact.hypothesis === hypothesis &&
-    same(artifact.designs, build(plan, control).designs) &&
-    same(footer(artifact, null), {button: control, hint: null}) &&
-    same(footer(artifact, 'A'), {button: control, hint: null}) &&
-    same(footer(artifact, 'B'), {button: label, hint: null}) &&
-    same(footer(artifact, 'C'), {button: control, hint})
+  const preview = artifact.designs[arm ?? 'A']?.preview
+  return preview ? {button: preview.button, hint: preview.hint ?? null} : {button: null, hint: null}
 }
 
 function checkAssignment(config) {
@@ -72,26 +105,44 @@ function checkEvents(config) {
   })
 }
 
-export function review(artifact, plan, control) {
-  const designs = matchesBrief(artifact, plan, control)
+function distinct(design, current) {
+  return design.description.trim().toLowerCase() !== current.description.trim().toLowerCase() &&
+    !(design.preview && current.preview && same(design.preview, current.preview))
+}
+
+export const reviewIds = ['brief', ...arms, 'assignment', 'events']
+
+export function review(artifact, plan) {
+  const expected = build(plan)
+  const brief = briefFields.every(key => typeof expected[key] === 'string' && artifact?.[key] === expected[key])
+  const checks = [{id: 'brief', label: 'Brief', ok: brief, detail: brief
+    ? 'Title, hypothesis, success metric, audience and location match the brief.'
+    : 'The saved brief doesn’t match this build. Rebuild from the current brief.'}]
+  for (const id of arms) {
+    const want = expected.designs[id]
+    const ok = same(artifact?.designs?.[id], want) &&
+      (id === 'A' || distinct(want, expected.designs.A)) &&
+      same(footer(artifact, id), footer(expected, id))
+    checks.push({id, label: `${id}: ${want.name}`, ok, detail: ok
+      ? id === 'A' ? 'Unchanged. A is what’s live today.' : 'Matches the brief and differs from A.'
+      : 'This design doesn’t match the brief. Rebuild from the current brief.'})
+  }
   const routing = checkAssignment(artifact?.assignment)
   const tracking = checkEvents(artifact?.events)
-  return [
-    {...required[0], ok: designs, detail: designs
-      ? 'A keeps the original. B changes the button. C adds only the hint.'
-      : 'The saved brief or footer designs do not match. Rebuild from the current brief.'},
-    {...required[1], ok: routing, detail: routing
+  checks.push(
+    {id: 'assignment', label: 'Flag and assignment', ok: routing, detail: routing
       ? 'Built with enrollment off. Widening the sample keeps each participant in the same group.'
-      : 'Check staff access, disabled enrollment and the order of the two flags.'},
-    {...required[2], ok: tracking, detail: tracking
-      ? 'All three designs count new findings opened within 10 minutes of the first view.'
-      : 'View or open tracking is missing or does not match the 10-minute goal.'},
-  ]
+      : 'Check audience access, disabled enrollment and the order of the two flags.'},
+    {id: 'events', label: 'Tracking', ok: tracking, detail: tracking
+      ? 'Every design records the success metric within 10 minutes of the first view.'
+      : 'View or success tracking is missing or doesn’t match the 10-minute window.'},
+  )
+  return checks
 }
 
 // Read back the artifact supplied by the controller, never a previous pass result.
-export function verify(artifact, plan, control) {
-  const checks = review(artifact, plan, control).map(({label, detail, ok}) => ({label, detail, ok}))
+export function verify(artifact, plan) {
+  const checks = review(artifact, plan).map(({label, detail, ok}) => ({label, detail, ok}))
   if (checks.some(check => !check.ok)) return {ok: false, checks}
 
   const off = simulate(artifact.assignment.percent)
@@ -107,55 +158,137 @@ export function verify(artifact, plan, control) {
   return {ok: quiet && rehearsal.ok, checks}
 }
 
-// A saved rehearsal by itself (including one from the old simulator) cannot
-// authorize a pilot. All three changes must match this round's deployed copy.
-export function progress({plan, round, phase, release, rehearsal}, control) {
-  const changes = required.map(piece => {
-    const check = release?.reviews?.find(item => item.id === piece.id)
-    if (!check) return {...piece, status: release ? 'review' : 'planned'}
-    if (check.ok !== true) return {...piece, status: 'failed', detail: check.detail}
-    const sent = Object.hasOwn(release.deployed, piece.id)
-    return {...piece, status: sent ? 'deployed' : 'merged', detail: check.detail}
+const statuses = ['draft', 'review', 'checks', 'failed', 'blocked', 'merged', 'deployed']
+const waits = {
+  draft: 'Waiting on Copilot', review: 'Waiting on code owners', checks: 'Waiting on checks',
+  failed: 'Waiting on Copilot', blocked: 'Waiting on a rebuild', merged: 'Waiting on deploy',
+}
+
+function waiting(status, linked) {
+  if (status === 'draft' && linked) return 'Waiting on the author'
+  return waits[status] ?? null
+}
+
+function piece(artifact, id) {
+  return arms.includes(id) ? artifact.designs?.[id] : artifact[id]
+}
+
+// Exactly one failing check per odd round, always on tracking, so the honest
+// failure-then-fix path is visible and tests stay deterministic.
+function flaky(round) {
+  return round % 2 === 1 ? 'events' : null
+}
+
+// A saved rehearsal by itself (including one from an earlier format) cannot
+// authorize a pilot. Every PR must match this round's reviewed, deployed copy.
+export function progress({plan, round, phase, release, rehearsal}) {
+  if (!plan) {
+    return {stage: 'build', approved: false, surface: null, changes: [], merged: false, deployed: false,
+      ready: false, automatic: false, issue: null}
+  }
+  const legacy = Boolean(release) && !Array.isArray(release.prs)
+  const live = release && !legacy ? release : null
+  const changes = propose(plan).map(change => {
+    const pr = live?.prs.find(item => item.id === change.id)
+    const status = pr ? pr.status : live ? 'missing' : 'planned'
+    const check = live?.reviews?.find(item => item.id === change.id)
+    return {
+      ...change, status, fixed: pr?.fixed === true, waiting: waiting(status, change.linked),
+      detail: check && check.ok !== true ? check.detail : change.detail,
+    }
   })
   const merged = changes.every(item => ['merged', 'deployed'].includes(item.status))
   const deployed = changes.every(item => item.status === 'deployed')
+  const reviewed = changes.some(item => ['checks', 'failed', 'merged', 'deployed'].includes(item.status))
   let issue = null
-  if (release) {
-    if (release.round !== round || !same(release.candidate, build(plan, control))) {
+  if (legacy) {
+    issue = 'The build no longer matches this brief.'
+  } else if (live) {
+    const passed = Array.isArray(live.reviews) &&
+      reviewIds.every(id => live.reviews.find(item => item.id === id)?.ok === true)
+    if (live.round !== round || !same(live.candidate, build(plan)) ||
+        changes.some(item => !statuses.includes(item.status))) {
       issue = 'The build no longer matches this brief.'
-    } else if (release.reviews && !merged) {
+    } else if (changes.some(item => item.status === 'blocked') || (reviewed && !passed)) {
       issue = 'Not all changes passed review.'
-    } else if (deployed && !same(release.deployed, release.candidate)) {
+    } else if (changes.some(item => item.status === 'deployed' &&
+        !same(piece(live.deployed, item.id), piece(live.candidate, item.id))) ||
+        (deployed && !same(live.deployed, live.candidate))) {
       issue = 'The deployment doesn’t match the reviewed build.'
-    } else if (rehearsal && (!deployed || !rehearsal.ok || !same(rehearsal, verify(release.deployed, plan, control)))) {
+    } else if (rehearsal && (!deployed || !rehearsal.ok || !same(rehearsal, verify(live.deployed, plan)))) {
       issue = 'The deployed changes haven’t passed all checks.'
     }
   }
   const ready = deployed && !issue && rehearsal?.ok === true
-  const automatic = Boolean(phase === 'draft' && release && !issue && !ready)
-  let stage = merged ? 'verify' : 'build'
+  const automatic = Boolean(phase === 'draft' && live && !issue && !ready)
+  let stage = live && merged ? 'verify' : 'build'
   if (ready) stage = 'launch'
   if (phase === 'pilot' || phase === 'expanded') {
     stage = 'monitor'
     if (!ready) issue = 'No verified build for this pilot. Stop before trying another round.'
   }
   if (phase === 'stopped') stage = 'conclude'
-  return {stage, changes, merged, deployed, ready, automatic, issue}
+  return {stage, approved: Boolean(live), surface: plan.surface, changes, merged: Boolean(live) && merged,
+    deployed: Boolean(live) && deployed, ready, automatic, issue}
 }
 
-// One simulated release event per write, so a restart can pick up at the
-// first outstanding change. Only the lab, never a client, can run these steps.
-export function prepareNext({release, plan}, control) {
-  if (!release.reviews) {
-    const reviews = review(release.candidate, plan, control)
-    const ok = reviews.every(item => item.ok)
-    return [{release: {...release, reviews}}, ok ? 'Reviewed and merged three PRs' : 'Review blocked the build']
+export function opening(plan) {
+  return propose(plan).map(change => ({id: change.id, status: change.linked ? 'review' : 'draft'}))
+}
+
+function noun(id) {
+  if (id === 'assignment') return 'the flag PR'
+  if (id === 'events') return 'the tracking PR'
+  return `the ${id} PR`
+}
+
+function describe(moves, from, to, verb, single = verb) {
+  const ids = moves.filter(move => move.from === from && move.to === to).map(move => move.id)
+  if (!ids.length) return null
+  return ids.length === 1 ? `${single} ${noun(ids[0])}` : `${verb} ${ids.length} PRs`
+}
+
+// One release event per write, so a restart picks up at the first outstanding
+// step. Only the lab, never a client, can run these steps.
+export function prepareNext({release, plan}) {
+  const {prs, candidate} = release
+  if (prs.every(pr => pr.status === 'deployed')) {
+    const rehearsal = verify(release.deployed, plan)
+    return [{rehearsal}, rehearsal.ok ? 'Verified the deployment and passed A/A' : 'Verification failed']
   }
-  const pending = required.find(piece => !Object.hasOwn(release.deployed, piece.id))
-  if (pending) {
-    const deployed = {...release.deployed, [pending.id]: release.candidate[pending.id]}
-    return [{release: {...release, deployed}}, `Deployed: ${pending.label}`]
-  }
-  const rehearsal = verify(release.deployed, plan, control)
-  return [{rehearsal}, rehearsal.ok ? 'Verified the deployment and passed A/A' : 'Verification failed']
+  const drafting = prs.some(pr => pr.status === 'draft')
+  const reviews = drafting ? release.reviews : release.reviews ?? review(candidate, plan)
+  const deployed = {...release.deployed, designs: {...release.deployed.designs}}
+  const moves = []
+  const next = prs.map(pr => {
+    let status = pr.status
+    let fixed = pr.fixed
+    if (drafting) {
+      if (status === 'draft') status = 'review'
+    } else if (status === 'review') {
+      status = reviews.find(item => item.id === pr.id)?.ok === true ? 'checks' : 'blocked'
+    } else if (status === 'checks') {
+      status = pr.id === flaky(release.round) && !pr.fixed ? 'failed' : 'merged'
+    } else if (status === 'failed') {
+      status = 'checks'
+      fixed = true
+    } else if (status === 'merged') {
+      status = 'deployed'
+      if (arms.includes(pr.id)) deployed.designs[pr.id] = candidate.designs[pr.id]
+      else deployed[pr.id] = candidate[pr.id]
+    }
+    if (status !== pr.status) moves.push({id: pr.id, from: pr.status, to: status})
+    return fixed ? {...pr, status, fixed} : {...pr, status}
+  })
+  const blocked = moves.some(move => move.to === 'blocked')
+  const opened = describe(moves, 'draft', 'review', 'Opened')
+  const label = blocked ? 'Review blocked the build' : [
+    opened && `${opened} for review`,
+    describe(moves, 'review', 'checks', 'Code owners approved'),
+    describe(moves, 'checks', 'merged', 'Merged'),
+    describe(moves, 'checks', 'failed', 'Checks failed on'),
+    describe(moves, 'merged', 'deployed', 'Deployed'),
+    describe(moves, 'failed', 'checks', 'Copilot pushed fixes to', 'Copilot pushed a fix to'),
+  ].filter(Boolean).join(' · ')
+  return [{release: {...release, prs: next, reviews, deployed}}, label]
 }

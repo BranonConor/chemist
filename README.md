@@ -1,18 +1,24 @@
 # Chemist
 
-Chemist is a Copilot canvas and companion skill for trying a UI experiment from brief to decision. Ask Copilot to **“Build the Chemist experiment”** or choose **Build experiment** in the canvas. One run plan follows the work, whether you use chat, the canvas or both.
+Chemist is a Copilot canvas and companion skill for running a UI experiment from brief to decision. Describe the experiment in chat; Copilot drafts the brief and the canvas shows it. One run plan follows the work, whether you use chat, the canvas or both.
 
-This MVP runs locally. The footer variants are interactive, and the assignment, event replay, verification and reports run in code. The pull requests, deployments, flags, staff and visits are simulated. It doesn't connect to a product repository, send telemetry, change live traffic or publish anything.
+This MVP runs locally. The assignment, event replay, verification and reports run in code, and the footer previews are interactive. The pull requests, reviews, checks, deployments, flags, staff and visits are produced by a local runner. It doesn't connect to a product repository, send telemetry, change live traffic or publish anything.
 
-## Try the example
+## The brief
 
-Compare an existing **Load more findings** button with a new label and a hint. Success means opening a newly loaded finding within ten minutes of first seeing the footer, not merely clicking the button.
+Every experiment has a title, a hypothesis, a success metric, an audience, where the UI lives, and three variants. A variant is a name, a one-line description and an optional reference: a Figma link, screenshot, sketch or Storybook story. A is always **Current**, what's live today, so it needs nothing built. Copilot turns B and C into code; Chemist tracks them. If someone already opened a PR for a variant, link it and Chemist reuses it. **Edit details** is for tweaks, not the main way in.
 
-1. **Build.** Edit the brief or use the example. Chemist prepares three changes with enrollment off: designs, assignment and events.
-2. **Verify.** The local runner checks each change, simulates merging and deploying it, and tests the deployed copy. An identical-design rehearsal (A/A) checks that the measurements agree. The runner stops before enrollment.
-3. **Launch.** Approve a 3% pilot with 90 simulated participants.
-4. **Monitor.** Compare unique viewers and qualifying opens in Results. Hold at the current percentage, expand to 30% if healthy, or stop. The larger group includes the original pilot. Previews and rehearsal visits never enter results.
-5. **Conclude.** Stopping turns enrollment off and prepares a Discussion draft and two cleanup PR drafts. History keeps them across rounds. Outcomes are synthetic, not evidence that a design won.
+A new experiment name opens an empty canvas with an example prompt. `findings` opens a seeded example comparing the **Load more findings** button with a new label and a hint. Version 1 saves of that example load as the new model and are rewritten only on the next change.
+
+## The run plan
+
+1. **Build.** Nothing is built until you approve the plan: where the UI lives, one PR per new variant, one for the flag and assignment, and one for tracking. Each variant gets a size read from its description. Small and Medium are fine; Large (a new page, flow, feature or redesign) is flagged as too big for one experiment, with a smaller alternative. After approval each PR moves through Draft, In review, Checks running, Merged and Deployed, showing who it waits on. Each PR could run in its own Copilot session.
+2. **Verify.** The runner checks the deployed copy against the current brief, keeps enrollment at zero and runs an identical-design rehearsal (A/A) to check that the measurements agree.
+3. **Launch.** Approve a 3% pilot with 90 participants.
+4. **Monitor.** Compare unique viewers and successes in Results. Hold at the current percentage, expand to 30% if healthy, or stop. The larger group includes the original pilot. Previews and rehearsal visits never enter results.
+5. **Conclude.** Stopping turns enrollment off and prepares a Discussion draft and cleanup PR drafts. History keeps them across rounds. Local outcomes are synthetic, not evidence that a design won.
+
+The Designs tab grows with the run: description and reference first, then the PR preview, then the variant live behind its flag.
 
 ## Run in Copilot
 
@@ -30,4 +36,4 @@ Run the offline suite from the repository root with a recent Node.js release:
 node --test
 ```
 
-`engine.mjs` handles assignment, attribution and synthetic visits. `preparation.mjs` builds and checks the local release. `lab.mjs` owns decisions and persistence, and `server.mjs` sends updates to the panels.
+`engine.mjs` handles assignment, attribution and synthetic visits. `preparation.mjs` proposes the build plan, sizes variants, moves the PRs and checks the local release. `lab.mjs` owns decisions and persistence, and `server.mjs` sends updates to the panels.

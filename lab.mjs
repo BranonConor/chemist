@@ -2,17 +2,41 @@ import {mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 import {assign, simulate} from './engine.mjs'
-import {build, footer, prepareNext, progress} from './preparation.mjs'
+import {arms, briefFields, build, footer, opening, prepareNext, progress} from './preparation.mjs'
 
 export const experimentPattern = '^[a-z][a-z0-9-]{0,39}$'
-export const limits = {title: 64, hypothesis: 180, label: 40, hint: 68}
-export const control = 'Load more findings'
-export const goal = 'Open a newly loaded finding within 10 minutes of first seeing the footer.'
-const initialPlan = {
+export const limits = {
+  title: 64, hypothesis: 180, goal: 160, audience: 40, surface: 80,
+  name: 32, description: 140, url: 300, button: 40, hint: 68,
+}
+const names = {
+  title: 'the title', hypothesis: 'the hypothesis', goal: 'the success metric',
+  audience: 'the audience', surface: 'where it lives',
+}
+// Version 1 stored only B's label and C's hint; everything else was fixed.
+const legacy = {
+  control: 'Load more findings',
+  goal: 'Open a newly loaded finding within 10 minutes of first seeing the footer.',
+  surface: 'Unified Findings list footer',
+}
+
+function legacyVariants(label, hint, control = legacy.control) {
+  return [
+    {id: 'A', name: 'Current', description: `Today’s footer with the ${control} button.`,
+      preview: {button: control, hint: null}},
+    {id: 'B', name: 'New label', description: `Rename the button to “${label}”.`,
+      preview: {button: label, hint: null}},
+    {id: 'C', name: 'Added hint', description: `Add “${hint}” above the original button.`,
+      preview: {button: control, hint}},
+  ]
+}
+
+// Only the bundled findings experiment starts with a brief. Others start in chat.
+const seeded = {
   title: 'Beyond the first 50',
   hypothesis: 'Will a clearer button or a short hint help people open findings beyond the first page?',
-  label: 'Show more findings',
-  hint: 'More findings available',
+  goal: legacy.goal, audience: 'Staff', surface: legacy.surface,
+  variants: legacyVariants('Show more findings', 'More findings available'),
 }
 
 export class LabError extends Error {
@@ -23,7 +47,7 @@ export class LabError extends Error {
 }
 
 export const steps = {
-  build: {label: 'Build experiment', prompt: 'build and verify the experiment, then wait for me'},
+  build: {label: 'Approve plan', prompt: 'approve the build plan and build the experiment, then wait for me'},
   start: {label: 'Start 3% pilot', prompt: 'start the 3% pilot'},
   hold: {label: 'Hold', prompt: 'hold enrollment at its current percentage'},
   expand: {label: 'Expand to 30%', prompt: 'expand the pilot to 30%'},
@@ -32,6 +56,7 @@ export const steps = {
 }
 
 function available(state, run) {
+  if (!state.plan) return []
   if (state.phase === 'stopped') return ['repeat']
   if (state.phase === 'draft') {
     if (run.automatic) return []
@@ -49,7 +74,7 @@ function available(state, run) {
 function options(state, run) {
   return available(state, run).map(action => {
     let label = steps[action].label
-    if (action === 'build' && run.issue) label = 'Rebuild experiment'
+    if (action === 'build' && run.issue) label = 'Approve and rebuild'
     if (action === 'hold') label = `Hold at ${enrollment(state)}%`
     return {action, label, prompt: `Chemist, ${steps[action].prompt}.`}
   })
@@ -59,17 +84,119 @@ function enrollment(state) {
   return state.phase === 'expanded' ? 30 : state.phase === 'pilot' ? 3 : 0
 }
 
-function validatePlan(input) {
-  const result = {}
-  for (const [key, max] of Object.entries(limits)) {
-    const value = input[key]
-    if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) {
-      throw new LabError(`Enter ${key} as a single line of 1 to ${max} characters.`)
-    }
-    result[key] = value.trim()
+function line(value, what, max) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) {
+    throw new LabError(`Enter ${what} as a single line of 1 to ${max} characters.`)
   }
-  if (result.label === control) throw new LabError('Give B a different button label from A.')
-  return result
+  return value.trim()
+}
+
+function blank(value) {
+  return value === undefined || value === null || value === ''
+}
+
+function link(value, what) {
+  const text = line(value, what, limits.url)
+  let url = null
+  try {
+    url = new URL(text)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+  }
+  if (!['http:', 'https:'].includes(url?.protocol)) throw new LabError(`Enter ${what} as an http or https link.`)
+  return text
+}
+
+function sample(value, id) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LabError(`Give ${id}’s preview a button label.`)
+  const preview = {button: line(value.button, `${id}’s preview button`, limits.button), hint: null}
+  if (!blank(value.hint)) preview.hint = line(value.hint, `${id}’s preview hint`, limits.hint)
+  return preview
+}
+
+const variantKeys = ['id', 'name', 'description', 'reference', 'pr', 'preview']
+
+function validatePlan(input) {
+  if (!input || typeof input !== 'object') throw new LabError('Describe the experiment in chat first.')
+  const plan = {}
+  for (const key of briefFields) plan[key] = line(input[key], names[key], limits[key])
+  if (!Array.isArray(input.variants) || input.variants.length !== arms.length ||
+      input.variants.some((variant, i) => variant?.id !== arms[i] || Object.keys(variant).some(key => !variantKeys.includes(key)))) {
+    throw new LabError('List variants A, B and C in order.')
+  }
+  plan.variants = input.variants.map(variant => {
+    const {id} = variant
+    if (id === 'A' && ((!blank(variant.name) && variant.name !== 'Current') || !blank(variant.reference) || !blank(variant.pr))) {
+      throw new LabError('A is the current design. Only its description can change.')
+    }
+    const result = {
+      id, name: id === 'A' ? 'Current' : line(variant.name, `${id}’s name`, limits.name),
+      description: line(variant.description, `${id}’s description`, limits.description),
+    }
+    if (!blank(variant.reference)) result.reference = link(variant.reference, `${id}’s reference`)
+    if (!blank(variant.pr)) result.pr = link(variant.pr, `${id}’s PR`)
+    if (!blank(variant.preview)) result.preview = sample(variant.preview, id)
+    return result
+  })
+  const key = text => text.toLowerCase()
+  if (new Set(plan.variants.map(v => key(v.name))).size !== arms.length) throw new LabError('Give each variant a different name.')
+  if (new Set(plan.variants.map(v => key(v.description))).size !== arms.length) {
+    throw new LabError('Describe how each variant differs from the others.')
+  }
+  const [current, ...changed] = plan.variants
+  if (changed.some(v => v.preview && current.preview && isDeepStrictEqual(v.preview, current.preview))) {
+    throw new LabError('Give B and C a different preview from A.')
+  }
+  return plan
+}
+
+const patchKeys = [...briefFields, 'variants', 'label', 'hint']
+
+// Partial updates from chat or the dialog. An empty string or null removes an
+// optional variant field; label and hint keep version 1 callers working.
+function merge(plan, patch) {
+  if (!patch || typeof patch !== 'object' || !Object.keys(patch).length ||
+      Object.keys(patch).some(key => !patchKeys.includes(key))) {
+    throw new LabError('Change the title, hypothesis, success metric, audience, where it lives or a variant.')
+  }
+  const next = plan ? structuredClone(plan) : {
+    audience: 'Staff',
+    variants: [{id: 'A', name: 'Current', description: 'What people see today.'}, {id: 'B'}, {id: 'C'}],
+  }
+  for (const key of briefFields) if (Object.hasOwn(patch, key)) next[key] = patch[key]
+  if (Object.hasOwn(patch, 'variants')) {
+    if (!Array.isArray(patch.variants) || patch.variants.length > arms.length) throw new LabError('List up to three variants.')
+    for (const change of patch.variants) {
+      const target = next.variants.find(variant => variant.id === change?.id)
+      if (!target || Object.keys(change).some(key => !variantKeys.includes(key))) {
+        throw new LabError('Update variants A, B or C by id.')
+      }
+      for (const [key, value] of Object.entries(change)) {
+        if (blank(value) && ['reference', 'pr', 'preview'].includes(key)) delete target[key]
+        else target[key] = value
+      }
+    }
+  }
+  const [current, labelled, hinted] = next.variants
+  if (Object.hasOwn(patch, 'label')) {
+    labelled.preview = {button: patch.label, hint: null}
+    if (typeof patch.label === 'string') labelled.description = `Rename the button to “${patch.label.trim()}”.`
+  }
+  if (Object.hasOwn(patch, 'hint')) {
+    hinted.preview = {button: current.preview?.button ?? legacy.control, hint: patch.hint}
+    if (typeof patch.hint === 'string') hinted.description = `Add “${patch.hint.trim()}” above the original button.`
+  }
+  return next
+}
+
+function upgrade({control = legacy.control, goal = legacy.goal, plan, ...document}) {
+  return {
+    ...document, version: 2,
+    plan: plan && {
+      title: plan.title, hypothesis: plan.hypothesis, goal, audience: 'Staff', surface: legacy.surface,
+      variants: legacyVariants(plan.label, plan.hint, control),
+    },
+  }
 }
 
 function freshRound(plan, round = 1) {
@@ -80,16 +207,16 @@ function markdown(value) {
   return value.replace(/[\\`*_[\]<>|#~]/g, '\\$&')
 }
 
-export function compare(arms) {
-  const controlArm = arms.find(arm => arm.id === 'A')
-  const baseline = controlArm?.viewers ? controlArm.opens / controlArm.viewers : null
-  return arms.map(arm => {
-    const rate = arm.viewers ? arm.opens / arm.viewers : null
+export function compare(rows) {
+  const current = rows.find(row => row.id === 'A')
+  const baseline = current?.viewers ? current.opens / current.viewers : null
+  return rows.map(row => {
+    const rate = row.viewers ? row.opens / row.viewers : null
     const delta = rate !== null && baseline !== null ? (rate - baseline) * 100 : null
     return {
-      ...arm,
+      ...row,
       rate: rate === null ? '—' : `${(100 * rate).toFixed(1)}%`,
-      difference: arm.id === 'A' ? 'Control' : delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)} pp`,
+      difference: row.id === 'A' ? 'Control' : delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)} pp`,
     }
   })
 }
@@ -107,16 +234,17 @@ function discussion(state) {
     '',
     markdown(plan.hypothesis),
     '',
-    `- A: “${control}”`,
-    `- B: “${markdown(plan.label)}”`,
-    `- C: “${markdown(plan.hint)}” above the original button`,
+    ...plan.variants.map(v => `- ${v.id}, ${markdown(v.name)}: ${markdown(v.description)}`),
     '',
-    `**Goal:** ${goal} Count each viewer once, including those who never click.`,
+    `**Where it lives:** ${markdown(plan.surface)}`,
     '',
-    `**Audience:** ${result.enrolled} of ${result.eligible} staff at ${expanded ? 30 : 3}% enrollment. ` +
-      'Only the last cumulative snapshot is shown. The A/A check and previews are separate.',
+    `**Success metric:** ${markdown(plan.goal)} Count each viewer once, including those who never click.`,
     '',
-    '| Design | Assigned | Viewers | Openers | Rate | vs. A |',
+    `**Audience:** ${markdown(plan.audience)}. ${result.enrolled} of ${result.eligible} eligible people at ` +
+      `${expanded ? 30 : 3}% enrollment. Only the last cumulative snapshot is shown. ` +
+      'The A/A check and previews are separate.',
+    '',
+    '| Design | Assigned | Viewers | Successes | Rate | vs. A |',
     '| --- | ---: | ---: | ---: | ---: | ---: |',
     ...rows,
     '',
@@ -124,22 +252,25 @@ function discussion(state) {
     '',
     failed.length ? `**Hold:** ${failed.join(', ')}. Investigate before proceeding.` : '**Health:** All rollout checks passed.',
     '',
-    '**Recommendation:** Keep the original button until a test shows a clear winner.',
+    '**Recommendation:** Keep the current design (A) until a test shows a clear winner.',
   ].join('\n')
 }
 
 function cleanup({plan, round}) {
+  const changed = plan.variants.filter(v => v.id !== 'A')
+  const listed = changed.map(v => `${v.id} (“${markdown(v.name)}”)`).join(' and ')
+  const linked = changed.filter(v => v.pr).map(v => ` Revert or close the linked PR for ${v.id}: ${v.pr}`)
   return [
     {
-      title: 'Restore the original footer',
-      body: `Round ${round} was inconclusive. Keep “${control}”. Remove the “${markdown(plan.label)}” variant, ` +
-        `the “${markdown(plan.hint)}” hint and experiment-only view and open events. ` +
-        'Verify that loading the next page and opening a finding still work without assignment.',
+      title: 'Restore the current design',
+      body: `Round ${round} was inconclusive. Keep the current design (A) in the ${markdown(plan.surface)}. ` +
+        `Remove ${listed} and the experiment-only tracking events.${linked.join('.')}${linked.length ? '.' : ''} ` +
+        'Verify that it still works for people without an assignment.',
     },
     {
       title: 'Retire the experiment flags',
-      body: 'After the footer cleanup deploys, confirm no code reads the enrollment or B/C assignment flags. ' +
-        'Remove their definitions and experiment-only checks. Leave shared staff access and normal product metrics intact.',
+      body: 'After the cleanup deploys, confirm no code reads the enrollment or B/C assignment flags. ' +
+        'Remove their definitions and experiment-only checks. Leave shared audience access and normal product metrics intact.',
     },
   ]
 }
@@ -150,10 +281,13 @@ function advance(state, action, run) {
   }
   switch (action) {
     case 'build': {
-      const candidate = build(state.plan, control)
-      const {title, hypothesis} = state.plan
-      const release = {round: state.round, candidate, reviews: null, deployed: {title, hypothesis}}
-      return [{release, rehearsal: null}, 'Built three changes with enrollment off']
+      const candidate = build(state.plan)
+      const brief = Object.fromEntries(briefFields.map(key => [key, candidate[key]]))
+      const release = {
+        round: state.round, candidate, prs: opening(state.plan), reviews: null,
+        deployed: {...brief, designs: {A: candidate.designs.A}},
+      }
+      return [{release, rehearsal: null}, 'Approved the build plan']
     }
     case 'start':
       return [{phase: 'pilot', pilot: simulate(state.release.deployed.assignment.pilot)}, 'Started the 3% pilot']
@@ -171,14 +305,9 @@ function advance(state, action, run) {
 
 function revise(state, patch) {
   if (state.phase !== 'draft') throw new LabError('Stop this run and start a new round before editing the details.')
-  if (!patch || !Object.keys(patch).length || Object.keys(patch).some(key => !Object.hasOwn(limits, key))) {
-    throw new LabError('Change the title, hypothesis, label or hint.')
-  }
-  const plan = validatePlan({...state.plan, ...patch})
-  if (Object.keys(limits).every(key => state.plan[key] === plan[key])) {
-    throw new LabError('These details are unchanged.')
-  }
-  return [{plan, release: null, rehearsal: null}, 'Edited the details']
+  const plan = validatePlan(merge(state.plan, patch))
+  if (isDeepStrictEqual(plan, state.plan)) throw new LabError('These details are unchanged.')
+  return [{plan, release: null, rehearsal: null}, state.plan ? 'Edited the details' : 'Drafted the brief']
 }
 
 function save(file, state) {
@@ -205,27 +334,39 @@ function loadAppearance(file) {
   }
 }
 
+function clone(value) {
+  return JSON.parse(JSON.stringify(value))
+}
+
+// A version 1 file is upgraded in memory only. It's written as version 2 on the
+// next real change, so opening an old run never rewrites it.
 function load(file, id) {
   let text
   try {
     text = readFileSync(file, 'utf8')
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
-    const initial = {version: 1, id, revision: 0, history: [], ...freshRound(initialPlan)}
+    const initial = {version: 2, id, revision: 0, history: [], ...freshRound(id === 'findings' ? clone(seeded) : null)}
     save(file, initial)
-    return initial
+    return {state: initial, disk: clone(initial)}
   }
-  const state = JSON.parse(text)
-  if (state?.version !== 1 || state.id !== id || !Array.isArray(state.history) ||
+  const disk = JSON.parse(text)
+  const state = disk?.version === 1 && disk.plan ? upgrade(disk) : disk
+  if (state?.version !== 2 || state.id !== id || !Array.isArray(state.history) ||
       state.revision !== state.history.length || !['draft', 'pilot', 'expanded', 'stopped'].includes(state.phase) ||
       (state.release && (!state.release.deployed ||
-        (state.release.reviews !== null && !Array.isArray(state.release.reviews)))) ||
-      (state.phase !== 'draft' && !state.pilot) || (state.phase === 'expanded' && !state.expanded)) {
+        (state.release.reviews !== null && !Array.isArray(state.release.reviews)) ||
+        (state.release.prs !== undefined && !Array.isArray(state.release.prs)))) ||
+      (state.phase !== 'draft' && !state.pilot) || (state.phase === 'expanded' && !state.expanded) ||
+      (state.plan === null && (state.phase !== 'draft' || state.release))) {
     throw new LabError('Cannot read this saved experiment. The original file has not been changed.', 'invalid_experiment')
   }
-  validatePlan(state.plan)
-  return state
+  if (state.plan !== null) validatePlan(state.plan)
+  return {state, disk}
 }
+
+// Pace of the automatic build steps, slow enough to read each PR status change.
+const beat = 1000
 
 // One document backs every open panel and chat action. Only the write is synchronous:
 // the revision is checked again after any human prompt has finished.
@@ -237,8 +378,8 @@ export function openLab(workspace, id) {
   const file = join(directory, `${id}.json`)
   // Ports change on reopen. Keep the session preference outside experiment history.
   const preferences = join(directory, '.appearance.json')
-  let state = load(file, id)
-  let run = progress(state, control)
+  let {state, disk: persisted} = load(file, id)
+  let run = progress(state)
   const listeners = new Set()
   let awaitingAnswer = false
   let timer
@@ -247,14 +388,29 @@ export function openLab(workspace, id) {
     const {release, ...document} = state
     const result = state.expanded ?? state.pilot
     const report = state.phase === 'stopped' ? state.history.at(-1) : null
-    const samples = run.ready ? release.deployed : build(state.plan, control)
     return {
-      ...document, control, goal, run, percent: enrollment(state), choices: options(state, run),
-      designs: samples.designs,
+      ...document, run, percent: enrollment(state), choices: options(state, run), designs: designs(),
       previousRehearsal: state.previousRehearsal ?? (release ? null : state.rehearsal),
       comparison: result ? compare(result.arms) : null,
       draft: report?.draft ?? null, cleanup: report?.cleanup ?? [],
     }
+  }
+
+  // Each card shows how far its variant has come: described, previewed in a PR,
+  // then live behind the flag. A is live from the start.
+  function designs() {
+    if (!state.plan) return []
+    return state.plan.variants.map(variant => {
+      const change = run.changes.find(item => item.id === variant.id)
+      let stage = 'described'
+      if (variant.id === 'A') stage = 'live'
+      else if (!run.issue && change?.status === 'deployed') stage = 'flag'
+      else if (!run.issue && ['review', 'checks', 'failed', 'merged'].includes(change?.status)) stage = 'preview'
+      return {
+        id: variant.id, name: variant.name, description: variant.description, reference: variant.reference ?? null,
+        pr: variant.pr ?? null, preview: variant.preview ?? null, stage,
+      }
+    })
   }
 
   function requireCurrent(revision) {
@@ -265,10 +421,10 @@ export function openLab(workspace, id) {
 
   function savedState() {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    if (!isDeepStrictEqual(saved, state)) {
+    if (!isDeepStrictEqual(saved, persisted)) {
       throw new LabError('The saved experiment changed. Reload Chemist before continuing.', 'stale')
     }
-    return saved
+    return state
   }
 
   function publish() {
@@ -286,14 +442,14 @@ export function openLab(workspace, id) {
     timer = setTimeout(() => {
       if (revision !== state.revision) return
       try {
-        commit(prepareNext(savedState(), control), 'Chemist')
+        commit(prepareNext(savedState()), 'Chemist')
       } catch (error) {
         console.error('Chemist preparation stopped:', error.message)
         const issue = error instanceof LabError ? error.message : 'Could not finish the build. Check the saved experiment before rebuilding.'
         run = {...run, automatic: false, ready: false, issue}
         publish()
       }
-    }, 500)
+    }, beat)
   }
 
   function commit([changes, label], source) {
@@ -305,8 +461,9 @@ export function openLab(workspace, id) {
     const next = {...state, ...changes, revision: state.revision + 1, history: [...state.history, entry]}
     // Keep pre-build checks in History without treating them as release evidence.
     if (!state.release && state.rehearsal && !next.rehearsal) next.previousRehearsal = state.rehearsal
-    const nextRun = progress(next, control)
+    const nextRun = progress(next)
     save(file, next)
+    persisted = clone(next)
     state = next
     run = nextRun
     schedule()
@@ -337,6 +494,7 @@ export function openLab(workspace, id) {
     requireCurrent(revision)
     if (!select) throw new LabError('This host does not support decision dialogs. Use the chat text or the canvas.')
     if (awaitingAnswer) throw new LabError('A decision is already open in Copilot.')
+    if (!state.plan) throw new LabError('Describe the experiment in chat first.')
     const {choices} = read()
     if (!choices.length) throw new LabError('Chemist is preparing the experiment. No decision is needed yet.')
     awaitingAnswer = true
@@ -356,14 +514,15 @@ export function openLab(workspace, id) {
 
   function participant(number) {
     if (!Number.isInteger(number) || number < 1 || number > 3000) {
-      throw new LabError('Choose a staff number from 1 to 3000.')
+      throw new LabError('Choose a participant number from 1 to 3000.')
     }
+    if (!state.plan) throw new LabError('Describe the experiment in chat first.')
     const actor = `staff-${number}`
     const current = assign(actor, enrollment(state))
-    const artifact = run.ready ? state.release.deployed : build(state.plan, control)
+    const artifact = run.ready ? state.release.deployed : build(state.plan)
     return {
       actor, current, pilot: assign(actor, 3), expanded: assign(actor, 30),
-      ...footer(artifact, current),
+      name: artifact.designs[current ?? 'A'].name, ...footer(artifact, current),
       included: current !== null,
     }
   }

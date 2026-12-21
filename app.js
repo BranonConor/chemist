@@ -3,8 +3,13 @@ import {focusPlan, showPlan} from './run-plan.js'
 
 const $ = selector => document.querySelector(selector)
 const tabs = [...document.querySelectorAll('[role="tab"]')]
+const cards = [...document.querySelectorAll('.variant')]
 const samples = [...document.querySelectorAll('[data-preview]')]
 const firstSeen = new Map()
+const briefFields = ['title', 'hypothesis', 'goal', 'audience', 'surface']
+const variantFields = ['name', 'description', 'reference', 'pr']
+const stages = {live: 'Live today', described: 'Described', preview: 'Preview', flag: 'Live behind flag'}
+const captions = {live: 'Live', preview: 'PR preview', flag: 'Live'}
 let state
 let saving = false
 let asking = false
@@ -47,6 +52,22 @@ $('#view-drafts').onclick = () => {
 }
 
 for (const button of document.querySelectorAll('[data-close]')) button.onclick = () => button.closest('dialog').close()
+
+// Close on a click that starts and ends on the backdrop, so a text selection
+// dragged out of a field doesn't dismiss the dialog.
+for (const dialog of document.querySelectorAll('dialog')) {
+  let fromBackdrop = false
+  const outside = event => {
+    const box = dialog.getBoundingClientRect()
+    return event.target === dialog && (event.clientX < box.left || event.clientX > box.right ||
+      event.clientY < box.top || event.clientY > box.bottom)
+  }
+  dialog.addEventListener('pointerdown', event => { fromBackdrop = outside(event) })
+  dialog.addEventListener('click', event => {
+    if (fromBackdrop && outside(event)) dialog.close()
+    fromBackdrop = false
+  })
+}
 
 function problem(message) {
   $('#problem').hidden = !message
@@ -111,8 +132,8 @@ function results() {
     return
   }
   const viewers = result.arms.reduce((sum, row) => sum + row.viewers, 0)
-  $('#cohort').textContent = `${state.expanded ? '30% rollout' : '3% pilot'} · ${result.enrolled} staff`
-  $('#explanation').textContent = `${viewers} saw the footer. ${state.expanded ? 'The pilot is included, not added again.' : 'Each viewer counts once.'}`
+  $('#cohort').textContent = `${state.expanded ? '30% rollout' : '3% pilot'} · ${result.enrolled} enrolled`
+  $('#explanation').textContent = `${viewers} viewers. ${state.expanded ? 'The pilot is included, not added again.' : 'Each viewer counts once.'}`
   table('#rates', state.comparison.map(row => [row.id, `${row.opens} / ${row.viewers}`, row.rate, row.difference]))
   table('#health-table', result.arms.map(row => [row.id, row.assigned, row.failures, row.p95Ms === null ? '—' : `${row.p95Ms} ms`]))
   $('#health-label').textContent = checks('#health-checks', result.checks)
@@ -152,24 +173,43 @@ function buttons() {
   $('#chat span').textContent = asking ? 'Waiting…' : state.canPrompt ? 'Ask in chat' : 'Use chat'
 }
 
-// Preparation is one review, three deploys and one check. Count the finished ones.
-function preparing({merged, changes}) {
-  const deployed = changes.filter(change => change.status === 'deployed').length
-  if (!merged) return [0, 'Reviewing 3 changes…']
-  if (deployed < 3) return [1 + deployed, `Deploying ${deployed + 1} of 3…`]
-  return [4, 'Running checks…']
+// Each PR moves draft → review → checks → merged → deployed, then the A/A check runs.
+const flow = {planned: 0, missing: 0, draft: 0, review: 1, blocked: 1, checks: 2, failed: 2, merged: 3, deployed: 4}
+
+function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`
+}
+
+function preparing({changes}) {
+  const count = status => changes.filter(change => change.status === status).length
+  const done = changes.reduce((sum, change) => sum + flow[change.status], 0)
+  let label = 'Running the A/A check…'
+  if (count('draft')) label = `Opening ${plural(count('draft'), 'PR')}…`
+  else if (count('failed')) label = 'Copilot is fixing a check…'
+  else if (count('review')) label = 'Waiting on code owners…'
+  else if (count('checks')) label = 'Running checks…'
+  else if (count('merged')) label = `Deploying ${count('deployed') + 1} of ${changes.length}…`
+  return [(done + 0.5) / (changes.length * 4 + 1), label]
+}
+
+function names(ids) {
+  return ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : ids[0]
 }
 
 function decision() {
+  if (!state.plan) return
   const next = state.choices[0]
   const last = state.expanded ?? state.pilot
   const {run, held, percent} = state
+  const large = run.changes.filter(change => change.flag).map(change => change.id)
   const copy = {
-    build: run.issue ? ['Build on hold', run.issue] : ['Ready to build', 'Copilot will verify the changes and wait for your approval.'],
+    build: run.issue ? ['Build on hold', run.issue]
+      : large.length ? ['Review the build plan', `${names(large)} ${large.length > 1 ? 'look' : 'looks'} too big for one experiment. Check the smaller option before you approve.`]
+      : ['Review the build plan', `Approve to let Copilot open ${plural(run.changes.length, 'PR')} with enrollment off.`],
     working: run.stage === 'build'
-      ? ['Reviewing the changes', 'You don’t need to do anything yet.']
+      ? ['Building the changes', 'PRs move on their own. Nothing is needed from you yet.']
       : ['Verifying the build', 'Checking the deployment before anyone joins.'],
-    start: ['Ready for your approval', 'All checks passed. The pilot includes 90 staff.'],
+    start: ['Ready for your approval', 'All checks passed. The pilot invites 90 people.'],
     expand: held ? ['Holding at 3%', 'No one else joins until you expand.']
       : ['Pilot checks passed', 'Keep the first 90 assignments and invite 810 more.'],
     stop: last?.healthy && !run.issue
@@ -188,7 +228,7 @@ function decision() {
   } else {
     const [done, label] = preparing(run)
     primary.textContent = label
-    primary.style.setProperty('--done', String((done + 0.5) / 5))
+    primary.style.setProperty('--done', String(done))
   }
   $('#stop').hidden = !state.choices.slice(1).some(option => option.action === 'stop')
   const hold = state.choices.find(option => option.action === 'hold')
@@ -198,18 +238,78 @@ function decision() {
   buttons()
 }
 
+function image(url) {
+  return /^https:[^?#]+\.(png|jpe?g|gif|webp|avif|svg)([?#]|$)/i.test(url ?? '')
+}
+
+function referenceLabel(url) {
+  const {hostname, pathname} = new URL(url)
+  if (/(^|\.)figma\.com$/i.test(hostname)) return 'Figma design'
+  if (/storybook|chromatic/i.test(hostname + pathname)) return 'Storybook story'
+  if (image(url)) return 'Screenshot'
+  return `Reference on ${hostname.replace(/^www\./, '')}`
+}
+
+// Cards grow with the run: description and reference, then the PR preview,
+// then the variant live behind its flag. A is live from the start.
+function variants() {
+  for (const card of cards) {
+    const design = state.designs.find(item => item.id === card.dataset.arm)
+    card.hidden = !design
+    if (!design) continue
+    card.dataset.stage = design.stage
+    card.querySelector('.name').textContent = design.name
+    card.querySelector('.chip').textContent = stages[design.stage]
+    card.querySelector('.description').textContent = design.description
+    const reference = card.querySelector('.reference')
+    reference.hidden = !design.reference
+    if (design.reference) {
+      reference.href = design.reference
+      reference.textContent = referenceLabel(design.reference)
+    }
+    const pr = card.querySelector('.pr')
+    pr.hidden = !design.pr
+    if (design.pr) pr.href = design.pr
+    card.querySelector('.links').hidden = !design.reference && !design.pr
+    const thumb = card.querySelector('.thumb')
+    const picture = thumb.querySelector('img')
+    thumb.hidden = !image(design.reference)
+    if (!thumb.hidden && picture.getAttribute('src') !== design.reference) {
+      thumb.href = design.reference
+      picture.onerror = () => { thumb.hidden = true }
+      picture.src = design.reference
+    }
+    const specimen = card.querySelector('.specimen')
+    specimen.hidden = !design.preview || design.stage === 'described'
+    if (specimen.hidden) continue
+    specimen.querySelector('figcaption').textContent = captions[design.stage]
+    const hint = specimen.querySelector('.sample > span')
+    hint.textContent = design.preview.hint ?? ''
+    hint.hidden = !design.preview.hint
+    specimen.querySelector('[data-preview]').textContent = design.preview.button
+  }
+}
+
+function previews(value) {
+  return JSON.stringify(value.designs.map(design => design.preview))
+}
+
 function render(next) {
   if (state && (next.revision < state.revision ||
     (next.revision === state.revision && (!next.run.issue || next.run.issue === state.run.issue)))) return
   const previous = state
   state = next
+  const empty = !state.plan
   $('#connection').hidden = true
-  $('#work').hidden = $('footer').hidden = false
-  $('#title').textContent = state.plan.title
-  $('#hypothesis').textContent = state.plan.hypothesis
-  $('#edit').hidden = state.phase !== 'draft'
-  $('#sample-hint').textContent = state.designs.C.hint
-  for (const sample of samples) sample.textContent = state.designs[sample.dataset.preview].button
+  $('#work').hidden = false
+  $('#work').toggleAttribute('data-empty', empty)
+  $('footer').hidden = empty
+  $('#title').textContent = empty ? 'New experiment' : state.plan.title
+  $('.hypothesis').hidden = empty
+  $('#start').hidden = !empty
+  $('#hypothesis').textContent = state.plan?.hypothesis ?? ''
+  $('#edit').hidden = empty || state.phase !== 'draft'
+  variants()
   $('#earlier').hidden = !state.previousRehearsal
   if (state.previousRehearsal) checks('#earlier-checks', state.previousRehearsal.checks)
   if (state.run.merged && state.rehearsal) $('#proof-label').textContent = checks('#proof', state.rehearsal.checks)
@@ -223,7 +323,7 @@ function render(next) {
   history()
   decision()
   if (!previous || previous.percent !== state.percent || previous.round !== state.round ||
-      previous.plan.label !== state.plan.label || previous.plan.hint !== state.plan.hint) {
+      previews(previous) !== previews(state)) {
     firstSeen.clear()
   }
   if ($('#allocation').open && !state.run.automatic) trace()
@@ -279,15 +379,51 @@ for (const button of [$('#primary'), $('#stop'), $('#hold')]) {
     apply(button.id === 'primary' ? state.choices[0].action : button.id, state.revision)
   }
 }
-$('#edit').onclick = () => {
+function field(name) {
+  return $('#brief').elements.namedItem(name)
+}
+
+function fillBrief() {
+  for (const key of briefFields) field(key).value = state.plan[key]
+  for (const variant of state.plan.variants) {
+    for (const key of variantFields) {
+      if (field(`${variant.id}.${key}`)) field(`${variant.id}.${key}`).value = variant[key] ?? ''
+    }
+  }
   editRevision = state.revision
-  for (const [key, value] of Object.entries(state.plan)) $('#brief').elements.namedItem(key).value = value
+}
+
+// Dismissing keeps unsaved edits for next time, unless the experiment has changed.
+$('#edit').onclick = () => {
+  if (editRevision !== state.revision) fillBrief()
   $('#edit-error').textContent = ''
   $('#editor').showModal()
 }
+for (const input of $('#brief').querySelectorAll('[type="url"]')) {
+  input.oninput = () => input.setCustomValidity('')
+  input.oninvalid = () => {
+    if (input.validity.typeMismatch || input.validity.patternMismatch) input.setCustomValidity('Enter an http or https link.')
+  }
+}
 $('#brief').onsubmit = event => {
   event.preventDefault()
-  apply('edit', editRevision, Object.fromEntries(new FormData(event.target)))
+  const value = name => field(name).value.replace(/\s+/g, ' ').trim()
+  const patch = Object.fromEntries(briefFields.map(key => [key, value(key)]))
+  patch.variants = state.plan.variants.map(({id}) => id === 'A' ? {id, description: value('A.description')} : {
+    id, name: value(`${id}.name`), description: value(`${id}.description`),
+    reference: value(`${id}.reference`) || null, pr: value(`${id}.pr`) || null,
+  })
+  apply('edit', editRevision, patch)
+}
+
+$('#copy-example').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#example').textContent)
+    $('#example-copied').textContent = 'Prompt copied. Paste it in chat and change the details.'
+  } catch {
+    getSelection().selectAllChildren($('#example'))
+    $('#example-copied').textContent = 'Clipboard unavailable. The prompt is selected for copying.'
+  }
 }
 
 $('#chat').onclick = async () => {
@@ -327,9 +463,10 @@ async function trace() {
   try {
     const row = await request('/participant', {number})
     if (revision !== state.revision || number !== $('#actor').valueAsNumber) return
-    const now = row.included ? `Design ${row.current}` : 'original, excluded'
+    const now = row.included ? `${row.current}, ${row.name}` : `A, ${row.name}, excluded`
     $('#assignment').textContent = `${row.actor} · 3%: ${row.pilot ?? 'out'} · 30%: ${row.expanded ?? 'out'} · Now: ${now}`
-    $('#actor-hint').textContent = row.hint
+    if (!row.button) return
+    $('#actor-hint').textContent = row.hint ?? ''
     $('#actor-hint').hidden = !row.hint
     $('#actor-button').textContent = row.button
     $('#actor-button').onclick = () => preview(row.current, $('#actor-button'))

@@ -1,8 +1,20 @@
 const $ = selector => document.querySelector(selector)
 const checkpoints = [...document.querySelectorAll('.checkpoint')]
 const meter = [...document.querySelectorAll('#step .meter path')]
-const changeRows = {designs: $('#designs-change'), assignment: $('#allocation'), events: $('#events-change')}
-const labels = {planned: 'Planned', review: 'In review', failed: 'Needs work', merged: 'Merged', deployed: 'Deployed'}
+const labels = {
+  missing: 'Missing', draft: 'Draft', review: 'In review', checks: 'Checks running', failed: 'Checks failed',
+  blocked: 'Blocked', merged: 'Merged', deployed: 'Deployed',
+}
+const tones = {missing: 'danger', failed: 'danger', blocked: 'danger', merged: 'done', deployed: 'done'}
+const counts = ['no', 'one', 'two', 'three', 'four']
+const rows = new Map()
+
+function element(tag, className, text = '') {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  node.textContent = text
+  return node
+}
 
 function disclose(button, open) {
   button.setAttribute('aria-expanded', String(open))
@@ -40,41 +52,106 @@ function showStep(stage, marks) {
   step.dataset.stage = stage
 }
 
-function preparation({plan, run, rehearsal}) {
-  $('#build-copy').textContent = run.merged ? 'All three PRs merged with enrollment off.' : ''
-  $('#build-copy').hidden = !run.merged
-  $('#variant-copy').textContent = `B: “${plan.label}”. C: “${plan.hint}” above the original button.`
-  for (const {id, detail, status} of run.changes) {
-    const row = changeRows[id]
-    row.querySelector('summary span').textContent = labels[status]
-    row.querySelector('.receipt').textContent = detail
+// Rows are kept and updated in place, so focus on a linked PR survives each status change.
+function row(id) {
+  if (rows.has(id)) return rows.get(id)
+  const item = element('li', 'pr')
+  const head = element('div', 'pr-head')
+  const title = element('strong')
+  const chip = element('span', 'chip')
+  head.append(title, chip)
+  const meta = element('p', 'pr-meta')
+  const waiting = element('span', 'waiting')
+  const size = element('span', 'size')
+  const link = element('a', 'linked', 'Linked PR')
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  const session = element('span', 'session', 'Own session')
+  session.title = 'Copilot can work on this PR in its own session.'
+  meta.append(waiting, size, link, session)
+  const detail = element('p', 'pr-detail muted')
+  const flag = element('p', 'flag')
+  flag.innerHTML = '<svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-blocked"/></svg>'
+  const flagText = element('span')
+  flag.append(flagText)
+  const fix = element('p', 'fix muted', 'Checks failed → Copilot pushed a fix')
+  item.append(head, meta, detail, flag, fix)
+  const parts = {item, title, chip, waiting, size, link, session, detail, flag, flagText, fix}
+  rows.set(id, parts)
+  return parts
+}
+
+function pullRequests({changes, approved}) {
+  const list = $('#changes')
+  for (const id of rows.keys()) if (!changes.some(change => change.id === id)) rows.delete(id)
+  const items = changes.map(change => {
+    const parts = row(change.id)
+    parts.item.dataset.status = change.status
+    parts.title.textContent = change.title
+    const chip = approved ? labels[change.status] : change.size ?? ''
+    if (parts.chip.textContent && parts.chip.textContent !== chip) {
+      parts.chip.classList.remove('turn')
+      void parts.chip.offsetWidth
+      parts.chip.classList.add('turn')
+    }
+    parts.chip.textContent = chip
+    parts.chip.hidden = !chip
+    parts.chip.dataset.tone = approved ? tones[change.status] ?? '' : change.flag ? 'danger' : ''
+    parts.waiting.textContent = approved ? change.waiting ?? '' : ''
+    parts.waiting.hidden = !parts.waiting.textContent
+    parts.size.textContent = approved && change.size ? change.size : ''
+    parts.size.hidden = !parts.size.textContent
+    parts.link.hidden = !change.linked
+    parts.session.hidden = !approved
+    if (change.linked) parts.link.href = change.linked
+    const explain = !approved || ['missing', 'blocked'].includes(change.status)
+    parts.detail.textContent = explain ? change.detail : ''
+    parts.detail.hidden = !explain
+    parts.flag.hidden = !change.flag
+    parts.flagText.textContent = change.flag ? `${change.flag}. ${change.alternative}` : ''
+    parts.fix.hidden = !change.fixed
+    return parts.item
+  })
+  if (items.some((item, index) => list.children[index] !== item) || list.children.length !== items.length) {
+    list.replaceChildren(...items)
   }
+}
+
+function preparation({plan, run, rehearsal}) {
+  const total = run.changes.length
+  const merged = run.changes.filter(change => ['merged', 'deployed'].includes(change.status)).length
+  $('#build-copy').textContent = run.issue && !run.automatic ? run.issue
+    : !run.approved ? 'Copilot proposes this plan. Nothing is built until you approve it.'
+    : run.merged ? `All ${total} PRs merged with enrollment off.`
+    : `${merged} of ${total} PRs merged. Enrollment stays off.`
+  $('#surface').textContent = plan?.surface ?? ''
+  $('#audience').textContent = plan?.audience ?? ''
+  $('#goal').textContent = plan?.goal ?? ''
+  pullRequests(run)
   $('#verify-copy').textContent = run.ready ? 'The deployed build passed with enrollment off.'
-    : run.issue ?? (run.deployed ? 'Checking the deployed footers, flags and events.'
-      : 'All three changes must deploy before the identical-design check.')
-  $('#deployments').replaceChildren(...run.changes.map(({label, status}) => {
-    const row = document.createElement('li')
-    const receipt = document.createElement('span')
-    receipt.textContent = status === 'merged' ? 'Waiting for deploy' : labels[status]
-    row.append(label, receipt)
-    return row
+    : run.issue ?? (run.deployed ? 'Checking the deployed changes, flags and events.'
+      : `All ${total} PRs must deploy before the A/A check.`)
+  $('#deployments').replaceChildren(...run.changes.map(({title, status}) => {
+    const item = document.createElement('li')
+    item.append(title, element('span', '', status === 'merged' ? 'Waiting on deploy' : labels[status] ?? 'Not started'))
+    return item
   }))
   $('#rehearsal').hidden = !rehearsal || !run.merged
   if (rehearsal && !rehearsal.ok) $('#rehearsal').open = true
 }
 
 function monitoring({pilot, expanded, draft, cleanup}) {
-  $('#launch-copy').textContent = pilot ? `Started with ${pilot.enrolled} staff at 3%.`
-    : 'You decide when to invite 90 of 3,000 staff. No one has joined yet.'
+  $('#launch-copy').textContent = pilot ? `Started with ${pilot.enrolled} people at 3%.`
+    : 'You decide when to invite 90 of 3,000 eligible people. No one has joined yet.'
   const snapshot = expanded ?? pilot
   if (!snapshot) return
   const viewers = snapshot.arms.reduce((sum, arm) => sum + arm.viewers, 0)
   const opens = snapshot.arms.reduce((sum, arm) => sum + arm.opens, 0)
   const failures = snapshot.checks.filter(item => !item.ok).map(item => item.label)
   const health = failures.length ? `Check ${failures.join(', ')}.` : 'All rollout checks passed.'
-  $('#monitor-copy').textContent = `${opens} of ${viewers} viewers opened a new finding in time. ${health}`
+  $('#monitor-copy').textContent = `${opens} of ${viewers} viewers met the success metric. ${health}`
   $('#conclude-copy').textContent = cleanup.length
-    ? 'Enrollment is off. The Discussion and two cleanup PR drafts are ready for review. Nothing has been posted.'
+    ? `Enrollment is off. The Discussion and ${counts[cleanup.length] ?? cleanup.length} cleanup PR drafts are ready for review. Nothing has been posted.`
     : 'Enrollment is off. The Discussion draft is ready for review.'
   $('#view-drafts').hidden = !draft
 }
@@ -83,12 +160,14 @@ export function showPlan(state, previous) {
   const {run, phase, percent, round, pilot, expanded, held, rehearsal} = state
   const done = phase === 'stopped'
   const current = checkpoints.findIndex(button => button.getAttribute('aria-controls') === run.stage)
+  const total = run.changes.length
   const deployed = run.changes.filter(change => change.status === 'deployed').length
+  const merged = run.changes.filter(change => ['merged', 'deployed'].includes(change.status)).length
   const health = (expanded ?? pilot)?.healthy
   const status = {
-    build: run.merged ? '3 PRs merged' : run.automatic ? 'In review' : '3 changes',
+    build: !run.approved ? 'Plan needs approval' : run.merged ? `${total} PRs merged` : `${merged} of ${total} merged`,
     verify: run.ready ? `${rehearsal.checks.length} checks passed`
-      : run.merged ? `${deployed} of 3 deployed` : 'After merge',
+      : run.merged ? `${deployed} of ${total} deployed` : 'After merge',
     launch: pilot ? '3% pilot' : run.ready ? 'Needs your approval' : 'After verification',
     monitor: done ? 'Results saved' : !pilot ? 'After launch'
       : !health || held ? `Holding at ${percent}%` : `${percent}% enrolled`,
