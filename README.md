@@ -16,7 +16,9 @@ Compare an existing **Load more findings** button with a new label and a hint. S
 
 ## Run in Copilot
 
-Use a Copilot host with extension canvases and skills enabled. Place this directory under a supported extension root as `chemist/`, with `extension.mjs` directly inside it. For a project-local install the entrypoint is `.github/extensions/chemist/extension.mjs`. Reload extensions, then ask Copilot to **“Open Chemist”**. The host supplies the SDK; no package install or credentials are needed.
+Use a Copilot host with extension canvases enabled. Place this directory, including `skills/`, under a supported extension root as `chemist/`. For a project-local install the entrypoint is `.github/extensions/chemist/extension.mjs`. Reload extensions, then ask Copilot to **“Open Chemist”**. The host supplies the SDK; Chemist needs no additional packages or credentials.
+
+The canvas returns the bundled [skill](skills/chemist/SKILL.md) with `get_state` so chat can follow the same run plan. It doesn't register a global skill or read unrelated prompts. For native skill discovery in a project, you can also copy `skills/chemist/SKILL.md` to `.github/skills/chemist/SKILL.md`.
 
 The extension serves each panel on a temporary loopback port. The experiment and appearance preference live in the owning session's `files/chemist/` directory, not in the extension. Use the same experiment name to reopen a run in that session.
 
@@ -28,4 +30,4 @@ Run the offline suite from the repository root with a recent Node.js release:
 node --test
 ```
 
-`engine.mjs` handles assignment, attribution and synthetic visits. `preparation.mjs` builds and checks the local release. `lab.mjs` owns decisions and persistence, and `server.mjs` sends updates to the panels. The [skill](skills/chemist/SKILL.md) uses the same actions as the canvas.
+`engine.mjs` handles assignment, attribution and synthetic visits. `preparation.mjs` builds and checks the local release. `lab.mjs` owns decisions and persistence, and `server.mjs` sends updates to the panels.
