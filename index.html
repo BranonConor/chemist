@@ -3,7 +3,7 @@
 THESIS: Let people try the designs and follow the work, not operate a bank of switches.
 OWN-WORLD: The approved geometric lettering, an original whole-molecule sketch and fine ink rules.
 STORY: Preview, follow each change to deployment, then decide who joins and when to stop.
-FIRST VIEWPORT: Brief and variant cards above a single run plan. The next decision stays at the foot.
+FIRST VIEWPORT: The brief, then the experiment method, then resources. The next decision stays at the foot.
 FORM: One comparison sheet with a bonded trail of checkpoints in a resizable side panel.
 -->
 <html lang="en" data-appearance="{{theme}}" data-motion="{{motion}}">
@@ -112,7 +112,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <h1 id="title"></h1>
         <div class="hypothesis">
           <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use href="#dart"/></svg>
-          <p><span class="tag">Hypothesis:<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></span> <span id="hypothesis"></span></p>
+          <p><span class="tag">Experiment goal:<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></span> <span id="hypothesis"></span></p>
         </div>
         <div id="start" hidden>
           <p>Describe what you want to test in chat. Copilot drafts the brief here.</p>
@@ -135,140 +135,16 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <img src="/molecule.svg" alt="">
       </div>
     </div>
-    <div class="tabbar">
-      <div role="tablist" aria-label="Experiment">
-        <button role="tab" id="show-designs" aria-controls="designs" aria-selected="true">Designs<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
-        <button role="tab" id="show-results" aria-controls="results" aria-selected="false" tabindex="-1">Results<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
-        <button role="tab" id="show-history" aria-controls="history" aria-selected="false" tabindex="-1">History<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
-      </div>
-    </div>
-
-    <section role="tabpanel" id="designs" aria-labelledby="show-designs">
-      <div class="variants">
-        <article class="variant" data-arm="A" aria-labelledby="design-a">
-          <div class="head">
-            <h2 id="design-a"><span class="letter">A<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
-            <span class="chip"></span>
-          </div>
-          <p class="description"></p>
-          <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
-          <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-          <figure class="specimen" hidden>
-            <figcaption></figcaption>
-            <div class="sample"><span id="hint-a"></span><button data-preview="A" aria-describedby="design-a hint-a" aria-haspopup="dialog"></button></div>
-          </figure>
-        </article>
-        <article class="variant" data-arm="B" aria-labelledby="design-b">
-          <div class="head">
-            <h2 id="design-b"><span class="letter">B<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
-            <span class="chip"></span>
-          </div>
-          <p class="description"></p>
-          <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
-          <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-          <figure class="specimen" hidden>
-            <figcaption></figcaption>
-            <div class="sample"><span id="hint-b"></span><button data-preview="B" aria-describedby="design-b hint-b" aria-haspopup="dialog"></button></div>
-          </figure>
-        </article>
-        <article class="variant" data-arm="C" aria-labelledby="design-c">
-          <div class="head">
-            <h2 id="design-c"><span class="letter">C<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
-            <span class="chip"></span>
-          </div>
-          <p class="description"></p>
-          <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
-          <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-          <figure class="specimen" hidden>
-            <figcaption></figcaption>
-            <div class="sample"><span id="hint-c"></span><button data-preview="C" aria-describedby="design-c hint-c" aria-haspopup="dialog"></button></div>
-          </figure>
-        </article>
-      </div>
-    </section>
-
-    <section role="tabpanel" id="results" aria-labelledby="show-results" tabindex="0" hidden>
-      <div id="empty">
-        <svg width="52" height="58" viewBox="0 0 52 58" aria-hidden="true">
-          <g transform="rotate(-6 26 28)" stroke-width="2.2">
-            <path d="M18 16q7-1 16 0M21 16l.3 12L9 46q-3 5 3.5 5l27 .4q6-.1 3.2-5.1L31 28l-.2-12"/>
-            <path d="M14 39q6.5-3.4 12 .1t11.6-.6M21 23h4m-3.7 5 2.2-.2M17 46l5-.3"/>
-            <circle class="fizz" cx="24" cy="8" r="2.7"/>
-            <circle class="fizz" cx="32" cy="3" r="1.3" fill="currentColor"/>
-          </g>
-          <path d="M4 55q19-2 43-.6M39 19l4-3m-2 9 5 .5"/>
-        </svg>
-        <div>
-          <h2>No pilot results yet</h2>
-          <p id="empty-copy"></p>
-        </div>
-      </div>
-      <div id="comparison" hidden>
-        <h2 id="cohort"></h2>
-        <p id="explanation" class="muted"></p>
-        <table>
-          <caption class="sr">Unique viewers who met the success metric</caption>
-          <thead><tr><th>Design</th><th>Success / seen</th><th>Rate</th><th>vs. A</th></tr></thead>
-          <tbody id="rates"></tbody>
-        </table>
-        <p class="muted">Rates use unique viewers, including those who never clicked. Differences are in percentage points (pp).</p>
-        <p class="verdict"><b>Inconclusive.</b> Not enough evidence yet to call a winner.</p>
-        <div id="report" hidden>
-          <h2>Discussion draft</h2>
-          <p class="muted">Saved here, not published.</p>
-          <textarea id="draft" rows="8" aria-label="Discussion draft in Markdown" readonly></textarea>
-          <div class="buttons">
-            <button id="copy">Copy Markdown</button>
-            <a id="download" download="chemist-discussion.md">Download</a>
-          </div>
-          <p role="status" id="copied"></p>
-          <h2 id="cleanup-title">Cleanup PR drafts</h2>
-          <div id="cleanup"></div>
-        </div>
-        <details class="line" id="health">
-          <summary>Rollout checks<span id="health-label"></span></summary>
-          <ul class="checks" id="health-checks"></ul>
-          <table>
-            <caption class="sr">Assignment and load health in this stage</caption>
-            <thead><tr><th>Design</th><th>Assigned</th><th>Errors</th><th>p95 load</th></tr></thead>
-            <tbody id="health-table"></tbody>
-          </table>
-        </details>
-      </div>
-    </section>
-
-    <section role="tabpanel" id="history" aria-labelledby="show-history" tabindex="0" hidden>
-      <div class="note">
-        <svg viewBox="0 0 54 54" aria-hidden="true" stroke-width="2">
-          <g transform="rotate(-7 26 25)">
-            <path d="M9 5q16-1 32 0v42l-32 .8Zm4 43 1 3 31-1 .2-41L41 8M5 13l8-.3M5 22h8M5 31l8-.4M5 40h8"/>
-            <path d="m19 19 6-4 6 3 .2 7-6 3.3-6-3.7Zm12 6 5 2M18 35q7-2 16 0m-16 5 10-.6"/>
-          </g>
-        </svg>
-        <div><h2>Work and decisions</h2>
-          <p class="muted">Chat and canvas share one record. Earlier rounds keep their drafts here.</p>
-        </div>
-      </div>
-      <details class="line" id="earlier" hidden>
-        <summary>Earlier A/A rehearsal</summary>
-        <p>This check ran before the build. It can’t unlock the pilot.</p>
-        <ul class="checks" id="earlier-checks"></ul>
-      </details>
-      <ol id="timeline"></ol>
-      <h2>Try it in chat</h2>
-      <p id="say"></p>
-    </section>
-
-    <section id="run-plan" aria-labelledby="run-title">
-      <div class="bar">
-        <h2 id="run-title">Run plan</h2>
+    <section class="section" id="run-plan" aria-labelledby="run-title">
+      <div class="section-head">
+        <h2 id="run-title">Experiment method</h2>
         <span class="muted" id="round"></span>
       </div>
       <ol id="steps">
         <li>
           <button class="checkpoint" aria-controls="build">
             <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-now"/></svg>
-            <strong>Build</strong><span></span>
+            <strong>Build</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
           </button>
           <div id="build" class="evidence">
             <p id="build-copy"></p>
@@ -297,7 +173,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <li>
           <button class="checkpoint" aria-controls="verify">
             <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Verify</strong><span></span>
+            <strong>Verify</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
           </button>
           <div id="verify" class="evidence" hidden>
             <p id="verify-copy"></p>
@@ -312,7 +188,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <li>
           <button class="checkpoint" aria-controls="launch">
             <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Launch</strong><span></span>
+            <strong>Launch</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
           </button>
           <div id="launch" class="evidence" hidden>
             <p id="launch-copy"></p>
@@ -322,7 +198,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <li>
           <button class="checkpoint" aria-controls="monitor">
             <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Monitor</strong><span></span>
+            <strong>Monitor</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
           </button>
           <div id="monitor" class="evidence" hidden>
             <p id="monitor-copy"></p>
@@ -332,7 +208,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <li>
           <button class="checkpoint" aria-controls="conclude">
             <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Conclude</strong><span></span>
+            <strong>Conclude</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
           </button>
           <div id="conclude" class="evidence" hidden>
             <p id="conclude-copy"></p>
@@ -340,6 +216,135 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </div>
         </li>
       </ol>
+    </section>
+
+    <section class="section" id="resources" aria-labelledby="resources-title">
+      <div class="section-head">
+        <h2 id="resources-title">Resources</h2>
+      </div>
+      <div class="tabbar">
+        <div role="tablist" aria-labelledby="resources-title">
+          <button role="tab" id="show-designs" aria-controls="designs" aria-selected="true">Designs<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
+          <button role="tab" id="show-results" aria-controls="results" aria-selected="false" tabindex="-1">Results<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
+          <button role="tab" id="show-history" aria-controls="history" aria-selected="false" tabindex="-1">History<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
+        </div>
+      </div>
+
+      <section role="tabpanel" id="designs" aria-labelledby="show-designs">
+        <div class="variants">
+          <article class="variant" data-arm="A" aria-labelledby="design-a">
+            <div class="head">
+              <h2 id="design-a"><span class="letter">A<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
+              <span class="chip"></span>
+            </div>
+            <p class="description"></p>
+            <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
+            <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
+            <figure class="specimen" hidden>
+              <figcaption></figcaption>
+              <div class="sample"><span id="hint-a"></span><button data-preview="A" aria-describedby="design-a hint-a" aria-haspopup="dialog"></button></div>
+            </figure>
+          </article>
+          <article class="variant" data-arm="B" aria-labelledby="design-b">
+            <div class="head">
+              <h2 id="design-b"><span class="letter">B<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
+              <span class="chip"></span>
+            </div>
+            <p class="description"></p>
+            <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
+            <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
+            <figure class="specimen" hidden>
+              <figcaption></figcaption>
+              <div class="sample"><span id="hint-b"></span><button data-preview="B" aria-describedby="design-b hint-b" aria-haspopup="dialog"></button></div>
+            </figure>
+          </article>
+          <article class="variant" data-arm="C" aria-labelledby="design-c">
+            <div class="head">
+              <h2 id="design-c"><span class="letter">C<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
+              <span class="chip"></span>
+            </div>
+            <p class="description"></p>
+            <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
+            <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
+            <figure class="specimen" hidden>
+              <figcaption></figcaption>
+              <div class="sample"><span id="hint-c"></span><button data-preview="C" aria-describedby="design-c hint-c" aria-haspopup="dialog"></button></div>
+            </figure>
+          </article>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="results" aria-labelledby="show-results" tabindex="0" hidden>
+        <div id="empty">
+          <svg width="52" height="58" viewBox="0 0 52 58" aria-hidden="true">
+            <g transform="rotate(-6 26 28)" stroke-width="2.2">
+              <path d="M18 16q7-1 16 0M21 16l.3 12L9 46q-3 5 3.5 5l27 .4q6-.1 3.2-5.1L31 28l-.2-12"/>
+              <path d="M14 39q6.5-3.4 12 .1t11.6-.6M21 23h4m-3.7 5 2.2-.2M17 46l5-.3"/>
+              <circle class="fizz" cx="24" cy="8" r="2.7"/>
+              <circle class="fizz" cx="32" cy="3" r="1.3" fill="currentColor"/>
+            </g>
+            <path d="M4 55q19-2 43-.6M39 19l4-3m-2 9 5 .5"/>
+          </svg>
+          <div>
+            <h2>No pilot results yet</h2>
+            <p id="empty-copy"></p>
+          </div>
+        </div>
+        <div id="comparison" hidden>
+          <h2 id="cohort"></h2>
+          <p id="explanation" class="muted"></p>
+          <table>
+            <caption class="sr">Unique viewers who met the success metric</caption>
+            <thead><tr><th>Design</th><th>Success / seen</th><th>Rate</th><th>vs. A</th></tr></thead>
+            <tbody id="rates"></tbody>
+          </table>
+          <p class="muted">Rates use unique viewers, including those who never clicked. Differences are in percentage points (pp).</p>
+          <p class="verdict"><b>Inconclusive.</b> Not enough evidence yet to call a winner.</p>
+          <div id="report" hidden>
+            <h2>Discussion draft</h2>
+            <p class="muted">Saved here, not published.</p>
+            <textarea id="draft" rows="8" aria-label="Discussion draft in Markdown" readonly></textarea>
+            <div class="buttons">
+              <button id="copy">Copy Markdown</button>
+              <a id="download" download="chemist-discussion.md">Download</a>
+            </div>
+            <p role="status" id="copied"></p>
+            <h2 id="cleanup-title">Cleanup PR drafts</h2>
+            <div id="cleanup"></div>
+          </div>
+          <details class="line" id="health">
+            <summary>Rollout checks<span id="health-label"></span></summary>
+            <ul class="checks" id="health-checks"></ul>
+            <table>
+              <caption class="sr">Assignment and load health in this stage</caption>
+              <thead><tr><th>Design</th><th>Assigned</th><th>Errors</th><th>p95 load</th></tr></thead>
+              <tbody id="health-table"></tbody>
+            </table>
+          </details>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="history" aria-labelledby="show-history" tabindex="0" hidden>
+        <div class="note">
+          <svg viewBox="0 0 54 54" aria-hidden="true" stroke-width="2">
+            <g transform="rotate(-7 26 25)">
+              <path d="M9 5q16-1 32 0v42l-32 .8Zm4 43 1 3 31-1 .2-41L41 8M5 13l8-.3M5 22h8M5 31l8-.4M5 40h8"/>
+              <path d="m19 19 6-4 6 3 .2 7-6 3.3-6-3.7Zm12 6 5 2M18 35q7-2 16 0m-16 5 10-.6"/>
+            </g>
+          </svg>
+          <div><h2>Work and decisions</h2>
+            <p class="muted">Chat and canvas share one record. Earlier rounds keep their drafts here.</p>
+          </div>
+        </div>
+        <details class="line" id="earlier" hidden>
+          <summary>Earlier A/A rehearsal</summary>
+          <p>This check ran before the build. It can’t unlock the pilot.</p>
+          <ul class="checks" id="earlier-checks"></ul>
+        </details>
+        <ol id="timeline"></ol>
+        <h2>Try it in chat</h2>
+        <p id="say"></p>
+      </section>
     </section>
   </main>
 
@@ -379,7 +384,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <div class="dialog-head"><h2 id="edit-title">Edit details</h2><button type="button" class="icon" data-close aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></div>
       <div class="dialog-body">
         <label>Title<input name="title" maxlength="64" required></label>
-        <label>Hypothesis<textarea name="hypothesis" maxlength="180" rows="2" required></textarea></label>
+        <label>Experiment goal<textarea name="hypothesis" maxlength="180" rows="2" required></textarea></label>
         <label>Success metric<input name="goal" maxlength="160" required></label>
         <div class="pair">
           <label>Audience<input name="audience" maxlength="40" required></label>

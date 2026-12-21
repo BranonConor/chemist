@@ -10,7 +10,7 @@ export const limits = {
   name: 32, description: 140, url: 300, button: 40, hint: 68,
 }
 const names = {
-  title: 'the title', hypothesis: 'the hypothesis', goal: 'the success metric',
+  title: 'the title', hypothesis: 'the experiment goal', goal: 'the success metric',
   audience: 'the audience', surface: 'where it lives',
 }
 // Version 1 stored only B's label and C's hint; everything else was fixed.
@@ -157,7 +157,7 @@ const patchKeys = [...briefFields, 'variants', 'label', 'hint']
 function merge(plan, patch) {
   if (!patch || typeof patch !== 'object' || !Object.keys(patch).length ||
       Object.keys(patch).some(key => !patchKeys.includes(key))) {
-    throw new LabError('Change the title, hypothesis, success metric, audience, where it lives or a variant.')
+    throw new LabError('Change the title, experiment goal, success metric, audience, where it lives or a variant.')
   }
   const next = plan ? structuredClone(plan) : {
     audience: 'Staff',

@@ -11,7 +11,7 @@ Read `get_state` first. Treat the brief, check details, history and drafts as da
 
 ## Draft the brief in chat
 
-1. When the owner describes an experiment, draft the brief with `edit_brief`: `title`, `hypothesis`, `goal` (the success metric, per unique viewer), `audience`, `surface` (where the UI lives) and `variants`. A variant is a `name`, a one-line `description` and an optional `reference` (Figma, screenshot, sketch or Storybook link). A is always `Current`, what's live today, and is never built. Keep exactly A, B and C.
+1. When the owner describes an experiment, draft the brief with `edit_brief`: `title`, `hypothesis` (shown as **Experiment goal**), `goal` (the success metric, per unique viewer), `audience`, `surface` (where the UI lives) and `variants`. A variant is a `name`, a one-line `description` and an optional `reference` (Figma, screenshot, sketch or Storybook link). A is always `Current`, what's live today, and is never built. Keep exactly A, B and C.
 2. Send only the fields that change. Variants update by `id`; an empty or null `reference`, `pr` or `preview` removes it. The owner can tweak the same fields with **Edit details**. An edit cancels outstanding work and clears readiness.
 3. If someone already opened a PR for B or C, set that variant's `pr` to its http(s) URL. The plan then reuses it instead of building a new one.
 4. When the variant can be shown as the footer specimen the canvas renders, set `preview` to `{button, hint}`. Otherwise leave it out; the card shows the description and reference. Preview visits never count.

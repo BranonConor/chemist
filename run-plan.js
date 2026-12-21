@@ -29,7 +29,8 @@ export function focusPlan() {
   const current = $('#steps [aria-current="step"]')
   disclose(current, true)
   current.focus({preventScroll: true})
-  $('#run-plan').scrollIntoView({block: 'start'})
+  // The method sits just under the brief, so scroll only as far as the step needs.
+  current.scrollIntoView({block: 'nearest'})
 }
 
 $('#step').onclick = focusPlan
@@ -42,7 +43,7 @@ function showStep(stage, marks) {
   const step = $('#step')
   marks.forEach((mark, position) => { meter[position].dataset.mark = mark })
   $('#step-label').textContent = label
-  step.setAttribute('aria-label', `Step ${index + 1} of ${checkpoints.length}, ${name}. Show in run plan`)
+  step.setAttribute('aria-label', `Step ${index + 1} of ${checkpoints.length}, ${name}. Show in Experiment method`)
   if (step.dataset.stage && step.dataset.stage !== stage) {
     const cue = step.parentElement
     cue.classList.remove('turn')

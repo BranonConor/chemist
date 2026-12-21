@@ -9,12 +9,11 @@
   --focus: light-dark(var(--day-focus, #0969da), var(--night-focus, #70b7ff));
   --danger: light-dark(#ae202d, #ff9d9d);
   --status-bar-color: var(--paper);
-  --pad: clamp(16px, 4vw, 48px);
+  --pad: 16px;
   --settle: cubic-bezier(.16, 1, .3, 1);
   /* One compact control scale, matching the host's small buttons. Text is in px
      because this page's rem is 14px, not the host's 16px. */
   --control: 28px;
-  --control-large: 32px;
   --control-radius: 6px;
   --control-text: 12px;
   interpolate-size: allow-keywords;
@@ -54,7 +53,7 @@ body {
   gap: 8px;
 }
 .bar, .tabbar, .decision {justify-content: space-between}
-header {padding-block: 12px}
+header {padding-block: 10px}
 svg {fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; flex: none}
 .ink {position: absolute}
 h1, h2, p {margin: 0}
@@ -79,7 +78,7 @@ button > svg {width: 16px; height: 16px}
 button:hover {background: var(--soft)}
 button:active {background: var(--hover)}
 button:disabled {cursor: wait; opacity: .62}
-button.primary {border-color: transparent; background: var(--ink); color: var(--paper); padding-inline: 12px}
+button.primary {border-color: transparent; background: var(--ink); color: var(--paper)}
 button.primary:hover {background: color-mix(in srgb, var(--ink) 85%, var(--paper))}
 button.primary:active {background: color-mix(in srgb, var(--ink) 72%, var(--paper))}
 button.link, [role="tab"] {background: transparent; border-color: transparent; padding-inline: 4px}
@@ -96,7 +95,8 @@ textarea {resize: vertical}
 summary {list-style: none}
 summary::-webkit-details-marker {display: none}
 
-.logo {height: 34px; width: auto; flex: none}
+/* App chrome, not a heading: about 21px of ink, centred on the 28px buttons. */
+.logo {height: 22px; width: auto; flex: none}
 .logo.dark {display: none}
 .tools {display: flex; align-items: center; gap: 8px; margin-left: auto}
 :is(#edit, #appearance) {padding-inline: 8px}
@@ -143,7 +143,7 @@ body:has(#preferences:popover-open) button {transition: none}
 }
 #example {flex: 1 1 240px; margin: 0; font-size: .93rem; user-select: text}
 #example-copied:empty {display: none}
-#work[data-empty] :is(.tabbar, [role="tabpanel"], #run-plan) {display: none}
+#work[data-empty] .section {display: none}
 .hypothesis .target {width: 34px; margin-top: -3px; stroke-width: 2; overflow: visible}
 /* Balanced lines keep a short hypothesis from leaving a widow at wide widths. */
 .hypothesis p {font-size: 1.04rem; text-wrap: balance}
@@ -198,16 +198,21 @@ body:has(#preferences:popover-open) button {transition: none}
 [data-appearance="dark"] #character img {filter: invert(1)}
 
 #work {flex: 1; padding-bottom: 8px; scroll-padding-block: 8px}
+/* Both page sections share one heading, so spacing and type do the sectioning. */
+.section {margin-top: 20px; scroll-margin-top: 4px}
+.section-head {display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px}
+.section-head h2 {font-size: 1.18rem; line-height: 1.3; font-weight: 650; letter-spacing: -.02em}
+.section-head .muted {white-space: nowrap}
 .tabbar {border-bottom: 1px solid var(--rule); gap: 4px}
 [role="tablist"] {gap: 22px}
 /* Hover surfaces bleed past the label, so text stays on the column edge. */
 [role="tab"], .checkpoint {--bleed: 10px; margin-inline: calc(-1 * var(--bleed))}
 [role="tab"] {
   position: relative; isolation: isolate; color: var(--muted); border-radius: 7px;
-  padding: 11px var(--bleed); font-size: .95rem; font-weight: 540; line-height: 1.32;
+  padding: 9px var(--bleed) 10px; font-size: .95rem; font-weight: 540; line-height: 1.32;
 }
 [role="tab"]::before {
-  content: ""; position: absolute; inset: 5px 0; z-index: -1; border-radius: inherit;
+  content: ""; position: absolute; inset: 4px 0; z-index: -1; border-radius: inherit;
   transition: background .15s;
 }
 [role="tab"]:is(:hover, :active) {background: transparent}
@@ -314,10 +319,9 @@ details[open]::details-content {
   transition-duration: .42s, .3s, .42s, .42s;
 }
 
-#run-plan {margin-top: 16px; padding-bottom: 12px; scroll-margin-top: 4px}
-#run-title {font-size: 1.18rem}
 #round, .checkpoint span {font-variant-numeric: tabular-nums}
-#steps, #deployments {margin: 8px 0 0; list-style: none; padding: 0}
+#steps, #deployments {margin: 4px 0 0; list-style: none; padding: 0}
+#steps {margin-top: 0}
 #steps > li {position: relative}
 #steps > li:not(:last-child)::before {
   content: ""; position: absolute; inset: 38px auto -6px 12px; border-left: 1px dashed var(--rule);
@@ -345,6 +349,22 @@ details[open]::details-content {
 .checkpoint[data-mark="now"] span {color: var(--ink); font-weight: 550}
 .checkpoint[data-mark="done"] svg {animation: scribble 240ms cubic-bezier(.16, 1, .3, 1)}
 .checkpoint[data-mark="blocked"] :is(svg, span) {color: var(--danger)}
+/* The one step that's live gets a small ink dot that breathes. */
+.checkpoint > .dot {display: none; width: 14px; height: 14px; margin-left: -8px; overflow: visible; animation: none}
+.checkpoint[data-mark="now"] > .dot {display: block}
+.dot .core {fill: currentColor; stroke: none; filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent))}
+.dot .halo {
+  fill: color-mix(in srgb, var(--ink) 9%, transparent); stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1.2;
+  transform-box: fill-box; transform-origin: center; scale: .86;
+}
+.checkpoint[data-mark="now"] .halo {animation: glow 2.4s ease-in-out infinite}
+.checkpoint[data-mark="now"] .core {animation: breathe 2.4s ease-in-out infinite}
+@keyframes glow {
+  0%, 100% {scale: .62; opacity: .9}
+  60% {scale: 1.16; opacity: 0}
+  61% {scale: .62; opacity: 0}
+}
+@keyframes breathe {50% {filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ink) 70%, transparent))}}
 .evidence {margin-left: 35px; padding: 0 0 12px; overflow: clip; overflow-clip-margin: 8px}
 .evidence[hidden] {height: 0; padding-bottom: 0; opacity: 0; translate: 0 -4px}
 :root[data-settled] .evidence {
@@ -413,7 +433,7 @@ tbody .letter {width: 27px; height: 27px; font-size: .92rem}
 #cleanup p, #timeline details p {user-select: text; font-size: .95rem}
 
 footer {flex: none; border-top: 1px solid var(--rule); background: var(--paper)}
-footer .wrap {padding-block: 10px}
+footer .wrap {padding-block: 16px}
 .decision {flex-wrap: wrap; gap: 8px 16px}
 .decision p {margin-top: 0}
 .cue {display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1 1 260px; min-width: 0}
@@ -443,9 +463,13 @@ footer .wrap {padding-block: 10px}
   transition: --done .5s var(--settle);
 }
 .buttons {flex-wrap: wrap}
-.decision .buttons {flex: 1 0 100%; justify-content: flex-end}
-#stop {margin-right: auto}
-#primary {min-height: var(--control-large); padding-inline: 14px; font-size: 13px}
+.decision .buttons {flex: 1 0 100%; min-width: 0; justify-content: flex-end}
+#stop {margin-right: auto; min-height: var(--control)}
+/* Same compact control as its neighbours; long progress labels end in an ellipsis. */
+#primary {
+  display: inline-block; max-width: 100%; height: var(--control); line-height: calc(var(--control) - 2px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 #problem:not([hidden]), #feedback:not(:empty) {margin: 0 0 8px}
 dialog {
   width: min(calc(100% - 24px), 520px); max-height: calc(100dvh - 24px);
@@ -485,10 +509,8 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
 #suggestions p {font-weight: 550; user-select: all}
 
 @media (min-width: 680px) {
-  header {padding-block: 16px}
-  .logo {height: 38px}
   .lead {margin-block: 4px 16px}
-  #run-plan {margin-top: 20px}
+  .section {margin-top: 24px}
   h1 {font-size: 2.12rem}
   #character {width: 106px; height: 106px}
   .hypothesis p {max-width: 60ch}
@@ -501,10 +523,11 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .cue {flex: 1 1 auto}
   .decision .buttons {flex: none}
   #stop {margin-right: 0}
-  footer .wrap {padding-block: 12px}
 }
+/* One breakpoint: header buttons drop their labels and NanoKid steps aside together. */
 @media (max-width: 519px) {
   :is(#edit, #appearance) span {display: none}
+  #character {display: none}
   #edit {width: var(--control); padding: 0}
   #appearance {padding-inline: 6px}
   .buttons:has(#hold:not([hidden])) #chat span,
@@ -512,10 +535,8 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .buttons:has(#hold:not([hidden])) #chat, .buttons:has(#stop:not([hidden])) #chat {width: var(--control); padding: 0}
 }
 @media (max-width: 420px) {
-  .logo {height: 29px}
-  .lead {gap: 12px; margin-top: 6px}
+  .lead {margin-top: 6px}
   h1 {font-size: 1.62rem}
-  #character {width: 60px; height: 60px}
   .note {gap: 10px}
   .note > svg {width: 38px}
   .hypothesis {gap: 9px}
@@ -526,9 +547,9 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .sample button, td {font-size: .93rem}
   .evidence {margin-left: 32px}
   .evidence .line summary, .checkpoint {gap: 7px}
+  .checkpoint > .dot {margin-left: -5px}
 }
 @media (max-width: 355px) {
-  #character {width: 48px; height: 48px}
   .sample button {padding-inline: 6px}
 }
 @media (min-height: 521px) {

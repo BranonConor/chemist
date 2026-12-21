@@ -356,7 +356,7 @@ test('a new experiment starts empty, is drafted from chat and only accepts http 
   assert.throws(() => lab.apply({revision: 0, action: 'build'}, 'Chat'), {code: 'wrong_step'})
   assert.throws(() => lab.participant(1), /Describe the experiment in chat first/)
   await assert.rejects(lab.ask(0, () => null), /Describe the experiment in chat first/)
-  assert.throws(() => lab.apply({revision: 0, action: 'edit', patch: {title: 'Checkout copy'}}, 'Chat'), /hypothesis/)
+  assert.throws(() => lab.apply({revision: 0, action: 'edit', patch: {title: 'Checkout copy'}}, 'Chat'), /experiment goal/)
   const brief = {
     title: 'Checkout copy', hypothesis: 'Does a clearer total reduce drop-off?', goal: 'Complete checkout within a day.',
     surface: 'Checkout summary', variants: [

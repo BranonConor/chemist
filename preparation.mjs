@@ -116,7 +116,7 @@ export function review(artifact, plan) {
   const expected = build(plan)
   const brief = briefFields.every(key => typeof expected[key] === 'string' && artifact?.[key] === expected[key])
   const checks = [{id: 'brief', label: 'Brief', ok: brief, detail: brief
-    ? 'Title, hypothesis, success metric, audience and location match the brief.'
+    ? 'Title, experiment goal, success metric, audience and location match the brief.'
     : 'The saved brief doesn’t match this build. Rebuild from the current brief.'}]
   for (const id of arms) {
     const want = expected.designs[id]

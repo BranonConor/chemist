@@ -92,6 +92,7 @@ export function setupAppearance(request) {
     wave.classList.remove('waving')
     rest()
   }
+  // NanoKid has no box while the narrow layout hides him, so this also pauses his poses there.
   new IntersectionObserver(([entry]) => {
     inView = entry.intersectionRatio >= 0.8
     rest()
