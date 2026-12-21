@@ -170,15 +170,15 @@ function advance(state, action, run) {
 }
 
 function revise(state, patch) {
-  if (state.phase !== 'draft') throw new LabError('Stop this run and start a new round before editing the brief.')
+  if (state.phase !== 'draft') throw new LabError('Stop this run and start a new round before editing the details.')
   if (!patch || !Object.keys(patch).length || Object.keys(patch).some(key => !Object.hasOwn(limits, key))) {
     throw new LabError('Change the title, hypothesis, label or hint.')
   }
   const plan = validatePlan({...state.plan, ...patch})
   if (Object.keys(limits).every(key => state.plan[key] === plan[key])) {
-    throw new LabError('The brief is unchanged.')
+    throw new LabError('These details are unchanged.')
   }
-  return [{plan, release: null, rehearsal: null}, 'Edited the brief']
+  return [{plan, release: null, rehearsal: null}, 'Edited the details']
 }
 
 function save(file, state) {

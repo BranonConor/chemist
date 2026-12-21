@@ -64,38 +64,44 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
   <header class="bar wrap">
     <img class="logo light" width="524" height="128" src="/figure.svg" alt="Chemist">
     <img class="logo dark" width="524" height="128" src="/figure-reverse.svg" alt="Chemist">
-    <button id="appearance" type="button" popovertarget="preferences" aria-label="Appearance">
-      <svg width="21" height="21" viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
-      <span>System</span>
-      <svg width="10" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="m1 2 4 4 4-4.2"/></svg>
-    </button>
-    <div id="preferences" popover>
-      <fieldset>
-        <legend>Appearance</legend>
-        <div class="themes">
-          <label>
-            <input class="sr" type="radio" name="theme" value="light">
-            <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-light"/></svg>
-            <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
-            Light
-          </label>
-          <label>
-            <input class="sr" type="radio" name="theme" value="dark">
-            <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-dark"/></svg>
-            <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
-            Dark
-          </label>
-          <label>
-            <input class="sr" type="radio" name="theme" value="system">
-            <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
-            <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
-            System
-          </label>
-        </div>
-      </fieldset>
-      <label class="motion"><input type="checkbox" id="motion">Play animations</label>
-      <p class="muted" id="reduced" hidden>Your system has reduced motion on.</p>
-      <p id="appearance-error" role="alert">{{warning}}</p>
+    <div class="tools">
+      <button id="edit" type="button" aria-label="Edit details" title="Edit details" hidden>
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14l1-4 9-9 3 3-9 9zM10 3l3 3"/></svg>
+        <span>Edit details</span>
+      </button>
+      <button id="appearance" type="button" popovertarget="preferences" aria-label="Appearance">
+        <svg width="21" height="21" viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
+        <span>System</span>
+        <svg width="10" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="m1 2 4 4 4-4.2"/></svg>
+      </button>
+      <div id="preferences" popover>
+        <fieldset>
+          <legend>Appearance</legend>
+          <div class="themes">
+            <label>
+              <input class="sr" type="radio" name="theme" value="light">
+              <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-light"/></svg>
+              <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
+              Light
+            </label>
+            <label>
+              <input class="sr" type="radio" name="theme" value="dark">
+              <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-dark"/></svg>
+              <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
+              Dark
+            </label>
+            <label>
+              <input class="sr" type="radio" name="theme" value="system">
+              <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
+              <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
+              System
+            </label>
+          </div>
+        </fieldset>
+        <label class="motion"><input type="checkbox" id="motion">Play animations</label>
+        <p class="muted" id="reduced" hidden>Your system has reduced motion on.</p>
+        <p id="appearance-error" role="alert">{{warning}}</p>
+      </div>
     </div>
   </header>
 
@@ -104,7 +110,10 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
     <div class="lead">
       <div>
         <h1 id="title"></h1>
-        <p id="hypothesis"></p>
+        <div class="hypothesis">
+          <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use href="#dart"/></svg>
+          <p><span class="tag">Hypothesis:<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></span> <span id="hypothesis"></span></p>
+        </div>
       </div>
       <div id="character">
         <button id="wave" type="button" aria-label="Replay NanoKid’s wave" title="Replay wave">
@@ -121,10 +130,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <button role="tab" id="show-results" aria-controls="results" aria-selected="false" tabindex="-1">Results<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
         <button role="tab" id="show-history" aria-controls="history" aria-selected="false" tabindex="-1">History<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
       </div>
-      <button id="edit" class="link">
-        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14l1-4 9-9 3 3-9 9zM10 3l3 3"/></svg>
-        Edit brief
-      </button>
     </div>
 
     <section role="tabpanel" id="designs" aria-labelledby="show-designs">
@@ -141,10 +146,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           <h2 id="design-c"><span class="letter">C<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span>Added hint</h2>
           <div class="sample"><span id="sample-hint"></span><button data-preview="C" aria-describedby="design-c sample-hint" aria-haspopup="dialog"></button></div>
         </section>
-      </div>
-      <div class="note goal">
-        <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use href="#dart"/></svg>
-        <div><h2>What counts as success</h2><p id="goal"></p></div>
       </div>
     </section>
 
@@ -342,14 +343,14 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
 
   <dialog id="editor" aria-labelledby="edit-title">
     <form id="brief">
-      <h2 id="edit-title">Edit brief</h2>
+      <h2 id="edit-title">Edit details</h2>
       <label>Experiment title<input name="title" maxlength="64" required></label>
       <label>Hypothesis<textarea name="hypothesis" maxlength="180" rows="3" required></textarea></label>
       <label>B · Button label<input name="label" maxlength="40" required></label>
       <label>C · Hint above the current button<input name="hint" maxlength="68" required></label>
-      <p class="muted">A stays unchanged. Editing the brief clears the build and its checks.</p>
+      <p class="muted">A stays unchanged. Editing these details clears the build and its checks.</p>
       <p id="edit-error" role="alert"></p>
-      <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Save brief</button></div>
+      <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Save details</button></div>
     </form>
   </dialog>
   <dialog id="trial" aria-labelledby="trial-title">

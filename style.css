@@ -83,8 +83,12 @@ summary::-webkit-details-marker {display: none}
 
 .logo {height: 34px; width: auto; flex: none}
 .logo.dark {display: none}
-#appearance {anchor-name: --appearance; min-height: 36px; padding: 6px 9px; margin-left: auto}
-#appearance span {min-width: 6ch; font-size: .9rem}
+.tools {display: flex; align-items: center; gap: 8px; margin-left: auto}
+:is(#edit, #appearance) {min-height: 36px; padding: 6px 9px}
+:is(#edit, #appearance) span {font-size: .9rem}
+#edit svg {stroke-width: 1.35}
+#appearance {anchor-name: --appearance}
+#appearance span {min-width: 6ch}
 #appearance:has(+ :popover-open) {border-color: var(--ink)}
 body:has(#preferences:popover-open) button {transition: none}
 #preferences {
@@ -116,7 +120,15 @@ body:has(#preferences:popover-open) button {transition: none}
 #preferences p:not(:empty) {margin: 0 0 7px; font-size: .9rem}
 
 .lead {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-block: 14px 16px}
-#hypothesis {margin-top: 9px; font-size: 1.04rem; text-wrap: pretty}
+.hypothesis {display: flex; align-items: flex-start; gap: 11px; margin-top: 11px}
+.hypothesis .target {width: 34px; margin-top: -3px; stroke-width: 2; overflow: visible}
+/* Balanced lines keep a short hypothesis from leaving a widow at wide widths. */
+.hypothesis p {font-size: 1.04rem; text-wrap: balance}
+.tag {position: relative; font-weight: 650; white-space: nowrap}
+.tag svg {
+  position: absolute; left: -2px; bottom: -3px; width: calc(100% - .2em); height: 6px;
+  animation: scribble 420ms var(--settle) 160ms backwards;
+}
 #character {position: relative; width: 84px; height: 84px; flex: none}
 #character img, #wave {display: block; width: 100%; height: 100%}
 #character > img, #wave .idle, #wave[data-idle] .greeting {display: none}
@@ -219,7 +231,6 @@ body:has(#preferences:popover-open) button {transition: none}
 .sample button:active {background: var(--rule)}
 .note {display: flex; align-items: center; gap: 13px}
 .note > svg {width: 46px; stroke-width: 2}
-.goal {margin-block: 18px 28px}
 #trial .target {width: 36px; overflow: visible}
 #trial .arrow {display: none}
 #trial.reached .arrow {display: inline; animation: hit 260ms cubic-bezier(.16, 1, .3, 1)}
@@ -396,11 +407,10 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
   header {padding-block: 26px}
   .logo {height: 38px}
   .lead {margin-block: 12px 22px}
-  .goal {margin-block: 20px 32px}
   #run-plan {margin-top: 16px}
   h1 {font-size: 2.12rem}
   #character {width: 106px; height: 106px}
-  #hypothesis {max-width: 56ch}
+  .hypothesis p {max-width: 60ch}
   .specimens {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 0}
   .specimens section {
     display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: space-between;
@@ -412,8 +422,9 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
   footer .wrap {padding-block: 20px}
 }
 @media (max-width: 519px) {
-  #appearance span {display: none}
-  #appearance {margin-left: 0; padding-inline: 6px}
+  :is(#edit, #appearance) span {display: none}
+  :is(#edit, #appearance) {padding-inline: 6px}
+  #edit {min-width: 36px}
   .buttons:has(#hold:not([hidden])) #chat span,
   .buttons:has(#stop:not([hidden])) #chat span {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
   #chat {min-width: 36px}
@@ -425,6 +436,8 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
   #character {width: 60px; height: 60px}
   .note {gap: 10px}
   .note > svg {width: 38px}
+  .hypothesis {gap: 9px}
+  .hypothesis .target {width: 28px; margin-top: -1px}
   [role="tablist"] {gap: 14px}
   .specimens h2 {gap: 7px}
   .decision .buttons {gap: 6px}
@@ -435,9 +448,7 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
   .evidence .line summary, .checkpoint {gap: 7px}
 }
 @media (max-width: 355px) {
-  .tabbar {flex-wrap: wrap}
   #character {width: 48px; height: 48px}
-  #edit svg {display: none}
   .specimens section {gap: 6px; grid-template-columns: 112px minmax(0, 1fr)}
   .sample button {padding-inline: 6px}
   .evidence .line summary > span {white-space: normal; text-align: end}

@@ -208,7 +208,6 @@ function render(next) {
   $('#title').textContent = state.plan.title
   $('#hypothesis').textContent = state.plan.hypothesis
   $('#edit').hidden = state.phase !== 'draft'
-  $('#goal').textContent = state.goal
   $('#sample-hint').textContent = state.designs.C.hint
   for (const sample of samples) sample.textContent = state.designs[sample.dataset.preview].button
   $('#earlier').hidden = !state.previousRehearsal
@@ -234,7 +233,7 @@ function render(next) {
   const fromChat = previous && state.history.at(-1)?.source === 'Chat'
   $('#feedback').textContent = fromChat ? `${state.history.at(-1).label} in chat.` : ''
   if ($('#editor').open && editRevision !== state.revision) {
-    $('#edit-error').textContent = 'The experiment changed. Copy your edits and reopen the brief before saving.'
+    $('#edit-error').textContent = 'The experiment changed. Copy your edits and reopen Edit details before saving.'
   }
 }
 
