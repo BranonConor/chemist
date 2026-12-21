@@ -33,6 +33,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <path id="circle-choice" d="M39 5C19 .5 2 9 3 22c1 18 37 22 48 8C63 14 39 1 19 7" stroke-width="1.9" pathLength="1"/>
       <path id="scribble" d="M2 4.6Q19 1.5 68 1.8 44 3 24 5.4" stroke-width="2"/>
       <path id="ticks" d="M4 10 1.5 5M12 7Q12 4 13 1M19 9l3.5-4" stroke-width="2.2"/>
+      <path id="pencil-rule" d="M2 4.6C130 3.2 250 5 390 4.1s250-.9 330 .2c34 .5 60 .1 78-.9-9 1.3-20 2.2-34 2.4" vector-effect="non-scaling-stroke"/>
       <g id="step-now" stroke-width="1.9">
         <path d="M12 2Q13 1 14 2L23 7l.2 10q0 1-1 1.5l-9 5q-.6.4-1.4-.1L3 18Q2 17 2.3 16L2 7Z"/>
         <path d="M8 12q4-.1 9-.6l-3.5-3.3M17 11.4l-3.5 4.3"/>
@@ -63,7 +64,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
   <header class="bar wrap">
     <img class="logo light" width="524" height="128" src="/figure.svg" alt="Chemist">
     <img class="logo dark" width="524" height="128" src="/figure-reverse.svg" alt="Chemist">
-    <span class="mode">Local simulation<button class="link" id="stage" hidden></button></span>
     <button id="appearance" type="button" popovertarget="preferences" aria-label="Appearance">
       <svg width="21" height="21" viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
       <span>System</span>
@@ -148,13 +148,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           <div class="sample"><span id="sample-hint"></span><button data-preview="C" aria-describedby="design-c sample-hint" aria-haspopup="dialog"></button></div>
         </section>
       </div>
-      <p class="muted try">
-        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M8.3 8Q15 10 21 13.5l-5 1 4.9 5-2 2-5-5.3-1.8 4.6Z"/>
-          <path d="m5 5-2-2M9 4l.6-2.5M4 9l-2.6.3M5.5 13l-2 1.6M13 5.3l2-2"/>
-        </svg>
-        Try any button. Your preview stays out of the results.
-      </p>
       <div class="note goal">
         <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use href="#dart"/></svg>
         <div><h2>What counts as success</h2><p id="goal"></p></div>
@@ -234,6 +227,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
     </section>
 
     <section id="run-plan" aria-labelledby="run-title">
+      <svg class="divider" viewBox="0 0 800 8" preserveAspectRatio="none" aria-hidden="true"><use href="#pencil-rule"/></svg>
       <div class="bar">
         <h2 id="run-title">Run plan</h2>
         <span class="muted" id="round"></span>
@@ -319,11 +313,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         </li>
       </ol>
     </section>
-    <details class="line" id="boundaries">
-      <summary>What’s simulated?</summary>
-      <p>Chemist builds the three footers and checks the events locally. The PRs, merges, deployments, flags and visits are simulated. Nothing goes to GitHub.</p>
-      <p>In a real rollout, verify each deployed change with enrollment off. An owner approves the pilot and any expansion, can stop at any time, and reviews drafts before publishing.</p>
-    </details>
   </main>
 
   <footer hidden>
@@ -331,7 +320,19 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <p id="problem" role="alert" hidden></p>
       <p id="feedback" role="status"></p>
       <div class="decision">
-        <div role="status" aria-atomic="true"><h2 id="next"></h2><p id="reason" class="muted"></p></div>
+        <div class="cue">
+          <button class="link" id="step" type="button">
+            <svg class="meter" viewBox="0 0 64 8" aria-hidden="true">
+              <path pathLength="1" d="M1.5 4.6q4.2-1 9.2-.4"/>
+              <path pathLength="1" d="M14.4 4.2q4.4.5 9 .1"/>
+              <path pathLength="1" d="M27.3 4.7q4.4-.9 9.1-.5"/>
+              <path pathLength="1" d="M40.2 4q4.5.6 9.1.2"/>
+              <path pathLength="1" d="M53.1 4.5q4.3-.8 9.3-.3"/>
+            </svg>
+            <span id="step-label"></span>
+          </button>
+          <div role="status" aria-atomic="true"><h2 id="next"></h2><p id="reason" class="muted"></p></div>
+        </div>
         <div class="buttons">
           <button class="link" id="stop" hidden>Stop</button>
           <button id="hold" hidden>Hold</button>

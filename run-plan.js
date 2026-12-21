@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector)
 const checkpoints = [...document.querySelectorAll('.checkpoint')]
+const meter = [...document.querySelectorAll('#step .meter path')]
 const changeRows = {designs: $('#designs-change'), assignment: $('#allocation'), events: $('#events-change')}
 const labels = {planned: 'Planned', review: 'In review', failed: 'Needs work', merged: 'Merged', deployed: 'Deployed'}
 
@@ -19,7 +20,25 @@ export function focusPlan() {
   $('#run-plan').scrollIntoView({block: 'start'})
 }
 
-$('#stage').onclick = focusPlan
+$('#step').onclick = focusPlan
+
+// Mirror the plan in the footer and ease in the next decision when the step turns.
+function showStep(stage, marks) {
+  const index = checkpoints.findIndex(button => button.getAttribute('aria-controls') === stage)
+  const name = checkpoints[index].querySelector('strong').textContent
+  const label = `Step ${index + 1} of ${checkpoints.length} · ${name}`
+  const step = $('#step')
+  marks.forEach((mark, position) => { meter[position].dataset.mark = mark })
+  $('#step-label').textContent = label
+  step.setAttribute('aria-label', `Step ${index + 1} of ${checkpoints.length}, ${name}. Show in run plan`)
+  if (step.dataset.stage && step.dataset.stage !== stage) {
+    const cue = step.parentElement
+    cue.classList.remove('turn')
+    void cue.offsetWidth
+    cue.classList.add('turn')
+  }
+  step.dataset.stage = stage
+}
 
 function preparation({plan, run, rehearsal}) {
   $('#build-copy').textContent = run.merged ? 'All three simulated PRs merged with enrollment off.'
@@ -77,11 +96,6 @@ export function showPlan(state, previous) {
     conclude: done ? 'Drafts saved' : pilot ? 'When you stop' : 'After pilot',
   }
   $('#round').textContent = `Round ${round}`
-  const stage = $('#stage')
-  stage.hidden = false
-  stage.textContent = done ? 'Stopped' : percent ? `${percent}% ${held ? 'held' : 'enrolled'}`
-    : run.issue ? 'Build on hold' : run.ready ? 'Ready' : run.stage === 'verify' ? 'Verify' : 'Build'
-  stage.setAttribute('aria-label', `Show run plan: ${stage.textContent}`)
   preparation(state)
   monitoring(state)
 
@@ -104,4 +118,5 @@ export function showPlan(state, previous) {
       disclose(button, selected || inspecting)
     }
   })
+  showStep(run.stage, checkpoints.map(button => button.dataset.mark))
 }

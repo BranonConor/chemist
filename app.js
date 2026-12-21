@@ -152,6 +152,14 @@ function buttons() {
   $('#chat span').textContent = asking ? 'Waiting…' : state.canPrompt ? 'Ask in chat' : 'Use chat'
 }
 
+// Preparation is one review, three deploys and one check. Count the finished ones.
+function preparing({merged, changes}) {
+  const deployed = changes.filter(change => change.status === 'deployed').length
+  if (!merged) return [0, 'Reviewing 3 changes…']
+  if (deployed < 3) return [1 + deployed, `Deploying ${deployed + 1} of 3…`]
+  return [4, 'Running checks…']
+}
+
 function decision() {
   const next = state.choices[0]
   const last = state.expanded ?? state.pilot
@@ -172,7 +180,16 @@ function decision() {
   const [title, reason] = copy[next?.action ?? 'working']
   $('#next').textContent = title
   $('#reason').textContent = reason
-  $('#primary').textContent = next?.label ?? (run.stage === 'build' ? 'Building…' : 'Verifying…')
+  const primary = $('#primary')
+  primary.toggleAttribute('data-busy', !next)
+  if (next) {
+    primary.textContent = next.label
+    primary.style.removeProperty('--done')
+  } else {
+    const [done, label] = preparing(run)
+    primary.textContent = label
+    primary.style.setProperty('--done', String((done + 0.5) / 5))
+  }
   $('#stop').hidden = !state.choices.slice(1).some(option => option.action === 'stop')
   const hold = state.choices.find(option => option.action === 'hold')
   $('#hold').hidden = !hold
@@ -198,6 +215,11 @@ function render(next) {
   if (state.previousRehearsal) checks('#earlier-checks', state.previousRehearsal.checks)
   if (state.run.merged && state.rehearsal) $('#proof-label').textContent = checks('#proof', state.rehearsal.checks)
   showPlan(state, previous)
+  if (!previous) {
+    // Lay out the first plan before enabling transitions, so no panel unfolds on load.
+    getComputedStyle($('#steps')).height
+    document.documentElement.dataset.settled = ''
+  }
   results()
   history()
   decision()

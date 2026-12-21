@@ -10,6 +10,8 @@
   --danger: light-dark(#ae202d, #ff9d9d);
   --status-bar-color: var(--paper);
   --pad: 24px;
+  --settle: cubic-bezier(.16, 1, .3, 1);
+  interpolate-size: allow-keywords;
   font: var(--text-body-medium, 14px)/1.48 var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   background: var(--paper);
   color: var(--ink);
@@ -54,7 +56,7 @@ h1 {font-size: 1.85rem; line-height: 1.16; font-weight: 650; letter-spacing: -.0
 h2 {font-size: 1.04rem; line-height: 1.4; font-weight: 620; letter-spacing: -.012em}
 p {max-width: 68ch; line-height: 1.5}
 p + p, h2 + p {margin-top: 5px}
-.muted, small, .mode, time {color: var(--muted); font-size: .91rem}
+.muted, small, time {color: var(--muted); font-size: .91rem}
 [role="alert"] {color: var(--danger); font-weight: 550}
 :focus-visible {outline: 2px solid var(--focus); outline-offset: 3px}
 button, input[type="number"], #brief input, textarea {font: inherit; color: inherit; border: 1px solid var(--rule); border-radius: 7px}
@@ -81,12 +83,7 @@ summary::-webkit-details-marker {display: none}
 
 .logo {height: 34px; width: auto; flex: none}
 .logo.dark {display: none}
-.mode {text-align: end; font-variant-numeric: tabular-nums; margin-left: auto}
-.mode:has(#stage:empty) {visibility: hidden}
-#stage {min-height: 26px; margin-left: 4px; padding: 0 2px; font-size: inherit; color: var(--ink)}
-#stage::after {content: ""; width: 5px; height: 5px; margin: -2px 2px 0 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg}
-#stage:hover {color: var(--ink)}
-#appearance {anchor-name: --appearance; min-height: 36px; padding: 6px 9px; margin-left: 5px}
+#appearance {anchor-name: --appearance; min-height: 36px; padding: 6px 9px; margin-left: auto}
 #appearance span {min-width: 6ch; font-size: .9rem}
 #appearance:has(+ :popover-open) {border-color: var(--ink)}
 body:has(#preferences:popover-open) button {transition: none}
@@ -170,15 +167,30 @@ body:has(#preferences:popover-open) button {transition: none}
 #work {flex: 1; padding-bottom: 8px; scroll-padding-block: 8px}
 .tabbar {border-bottom: 1px solid var(--rule); gap: 4px}
 [role="tablist"] {gap: 22px}
-[role="tab"] {position: relative; color: var(--muted); border-radius: 0; padding: 11px 0; font-weight: 540}
+/* Hover surfaces bleed past the label, so text stays on the column edge. */
+[role="tab"], .checkpoint {--bleed: 10px; margin-inline: calc(-1 * var(--bleed))}
+[role="tab"] {
+  position: relative; isolation: isolate; color: var(--muted); border-radius: 7px;
+  padding: 11px var(--bleed); font-weight: 540;
+}
+[role="tab"]::before {
+  content: ""; position: absolute; inset: 5px 0; z-index: -1; border-radius: inherit;
+  transition: background .15s;
+}
+[role="tab"]:is(:hover, :active) {background: transparent}
+[role="tab"]:hover::before {background: var(--soft)}
+[role="tab"]:active::before {background: var(--hover)}
+[role="tab"]:focus-visible {outline: none}
+[role="tab"]:focus-visible::before {outline: 2px solid var(--focus); outline-offset: 1px}
 [role="tab"][aria-selected="true"], [role="tab"]:hover {color: var(--ink)}
 [role="tab"] svg {display: none}
 [role="tab"][aria-selected="true"] svg {
-  display: block; position: absolute; bottom: -4px; width: calc(100% + 6px); height: 7px;
-  animation: scribble 230ms cubic-bezier(.16, 1, .3, 1);
+  display: block; position: absolute; bottom: -4px; left: calc(var(--bleed) - 3px);
+  width: calc(100% - 2 * var(--bleed) + 6px); height: 7px;
+  animation: scribble 230ms var(--settle);
 }
 @keyframes scribble {from {clip-path: inset(0 100% 0 0)} to {clip-path: inset(0)}}
-.specimens {margin-block: 6px 10px; border-bottom: 1px solid var(--rule)}
+.specimens {margin-block: 8px 0; border-bottom: 1px solid var(--rule)}
 .specimens section {
   display: grid; grid-template-columns: minmax(106px, 2fr) minmax(0, 3fr);
   gap: 12px; align-items: center; padding: 13px 0;
@@ -207,22 +219,24 @@ body:has(#preferences:popover-open) button {transition: none}
 }
 .sample button:hover {background: var(--hover); border-color: color-mix(in srgb, var(--rule) 65%, var(--ink))}
 .sample button:active {background: var(--rule)}
-.try {display: flex; gap: 7px; align-items: flex-start; margin-bottom: 20px}
 .note {display: flex; align-items: center; gap: 13px}
 .note > svg {width: 46px; stroke-width: 2}
-.goal {margin-bottom: 18px}
+.goal {margin-block: 18px 28px}
 #trial .target {width: 36px; overflow: visible}
 #trial .arrow {display: none}
 #trial.reached .arrow {display: inline; animation: hit 260ms cubic-bezier(.16, 1, .3, 1)}
 @keyframes hit {from {transform: translate(9px, -10px); opacity: 0} to {transform: translate(0); opacity: 1}}
-.line {border-top: 1px solid var(--rule)}
-.line[open] {padding-bottom: 16px}
+.line {border-top: 1px solid var(--rule); transition: padding-bottom .3s var(--settle)}
+.line[open] {padding-bottom: 16px; transition-duration: .42s}
 .line summary {padding-block: 12px; font-weight: 550; gap: 12px}
+.line summary::after, .checkpoint:not(:disabled)::after {
+  transition: transform .36s var(--settle), translate .36s var(--settle);
+}
 .line summary::after {
   content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg); margin: -3px 4px 0 auto;
 }
-.line[open] summary::after {transform: rotate(225deg); margin-top: 3px}
+.line[open] summary::after {transform: rotate(225deg); translate: 0 3px}
 .line summary > span {color: var(--muted); font-weight: 450; font-size: .91rem; margin-inline-start: auto; white-space: nowrap}
 .line summary:has(span)::after {margin-inline-start: 0}
 .line summary:hover {text-decoration: underline; text-underline-offset: 3px}
@@ -233,17 +247,31 @@ body:has(#preferences:popover-open) button {transition: none}
 .trace {padding: 15px; background: var(--soft); border-radius: 7px}
 .trace button {background: var(--paper)}
 
-#run-plan {border-top: 1px solid var(--rule); padding: 18px 0 12px; scroll-margin-top: 4px}
+/* Disclosures unfold and fold; without these features they open instantly. */
+details::details-content {
+  block-size: 0; opacity: 0; translate: 0 -4px; overflow: clip; overflow-clip-margin: 8px;
+  transition: block-size .3s var(--settle), opacity .2s ease-out, translate .3s var(--settle),
+    content-visibility .3s allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto; opacity: 1; translate: 0;
+  transition-duration: .42s, .3s, .42s, .42s;
+}
+
+#run-plan {margin-top: 12px; padding-bottom: 12px; scroll-margin-top: 4px}
+.divider {display: block; width: 100%; height: 8px; margin-bottom: 16px; color: var(--rule); stroke-width: 1.6; overflow: visible}
 #run-title {font-size: 1.18rem}
 #round, .checkpoint span {font-variant-numeric: tabular-nums}
 #steps, #deployments {margin: 8px 0 0; list-style: none; padding: 0}
 #steps > li {position: relative}
 #steps > li:not(:last-child)::before {
   content: ""; position: absolute; inset: 38px auto -6px 12px; border-left: 1px dashed var(--rule);
+  z-index: 1; pointer-events: none;
 }
 #steps > li:has([data-mark="done"])::before {border-color: var(--muted); border-left-style: solid}
 .checkpoint {
-  width: 100%; min-height: 44px; padding: 8px 0; gap: 10px; border: 0; background: transparent;
+  display: flex; width: calc(100% + 2 * var(--bleed)); min-height: 44px; padding: 8px var(--bleed); gap: 10px;
+  border: 0; border-radius: 8px; background: transparent;
   font-size: 1rem; text-align: left; justify-content: flex-start;
 }
 .checkpoint svg {width: 25px; height: 25px; overflow: visible}
@@ -253,7 +281,7 @@ body:has(#preferences:popover-open) button {transition: none}
   content: ""; width: 6px; height: 6px; flex: none; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg); margin: -3px 4px 0 0;
 }
-.checkpoint[aria-expanded="true"]::after {transform: rotate(225deg); margin-top: 3px}
+.checkpoint[aria-expanded="true"]::after {transform: rotate(225deg); translate: 0 3px}
 .checkpoint:hover {background: transparent}
 .checkpoint:enabled:hover strong {text-decoration: underline; text-underline-offset: 3px}
 .checkpoint:active:enabled {background: var(--soft)}
@@ -262,7 +290,16 @@ body:has(#preferences:popover-open) button {transition: none}
 .checkpoint[data-mark="now"] span {color: var(--ink); font-weight: 550}
 .checkpoint[data-mark="done"] svg {animation: scribble 240ms cubic-bezier(.16, 1, .3, 1)}
 .checkpoint[data-mark="blocked"] :is(svg, span) {color: var(--danger)}
-.evidence {margin-left: 35px; padding: 0 0 12px}
+.evidence {margin-left: 35px; padding: 0 0 12px; overflow: clip; overflow-clip-margin: 8px}
+.evidence[hidden] {height: 0; padding-bottom: 0; opacity: 0; translate: 0 -4px}
+:root[data-settled] .evidence {
+  transition: height .3s var(--settle), padding-bottom .3s var(--settle), opacity .2s ease-out,
+    translate .3s var(--settle), display .3s allow-discrete;
+}
+:root[data-settled] .evidence:not([hidden]) {transition-duration: .42s, .42s, .3s, .42s, .42s}
+@starting-style {
+  .evidence {height: 0; padding-bottom: 0; opacity: 0; translate: 0 -4px}
+}
 .evidence > p {margin-bottom: 8px; text-wrap: pretty}
 .evidence .line summary {font-size: .95rem; padding-block: 10px}
 .evidence .line p {font-size: .93rem}
@@ -311,6 +348,30 @@ footer {flex: none; border-top: 1px solid var(--rule); background: var(--paper)}
 footer .wrap {padding-block: 16px}
 .decision {gap: 12px; align-items: flex-start; flex-direction: column}
 .decision p {margin-top: 2px}
+.cue {display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0}
+.cue.turn > * {animation: turn 360ms var(--settle) backwards}
+.cue.turn > * + * {animation-delay: 60ms}
+@keyframes turn {from {opacity: 0; translate: 0 6px}}
+#step {
+  min-height: 24px; padding: 0; gap: 8px; color: var(--muted);
+  font-size: .86rem; font-weight: 550; font-variant-numeric: tabular-nums;
+}
+#step:hover {color: var(--ink)}
+#step::after {
+  content: ""; width: 5px; height: 5px; margin: 3px 0 0 -2px; flex: none;
+  border: solid currentColor; border-width: 1.5px 0 0 1.5px; rotate: 45deg;
+}
+.meter {width: 52px; height: 7px; stroke-width: 2.4; overflow: visible}
+.meter path {stroke: var(--rule); transition: stroke .3s}
+.meter :is([data-mark="done"], [data-mark="now"]) {stroke: var(--ink)}
+.meter [data-mark="blocked"] {stroke: var(--danger)}
+.meter [data-mark="now"] {stroke-dasharray: 1; animation: circle 480ms var(--settle)}
+@property --done {syntax: "<number>"; inherits: false; initial-value: 0}
+#primary[data-busy] {
+  opacity: 1; cursor: progress; color: var(--ink); border-color: var(--rule);
+  background: linear-gradient(90deg, var(--rule) calc(var(--done) * 100%), var(--soft) 0);
+  transition: --done .5s var(--settle);
+}
 .buttons {flex-wrap: wrap}
 .decision .buttons {width: 100%; justify-content: flex-end}
 #stop {margin-right: auto}
@@ -338,10 +399,12 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
   header {padding-block: 26px}
   .logo {height: 38px}
   .lead {margin-block: 12px 22px}
+  .goal {margin-block: 20px 32px}
+  #run-plan {margin-top: 16px}
   h1 {font-size: 2.12rem}
   #character {width: 106px; height: 106px}
   #hypothesis {max-width: 56ch}
-  .specimens {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 0 12px}
+  .specimens {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 0}
   .specimens section {
     display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: space-between;
     padding: 0 12px; margin-block: 24px;
@@ -355,14 +418,12 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
 @media (max-width: 519px) {
   #appearance span {display: none}
   #appearance {margin-left: 0; padding-inline: 6px}
-  .mode {min-height: calc(1lh + 26px); display: flex; align-items: end; flex-direction: column}
   .buttons:has(#hold:not([hidden])) #chat span,
   .buttons:has(#stop:not([hidden])) #chat span {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
   #chat {min-width: 36px}
 }
 @media (max-width: 420px) {
   :root {--pad: 16px}
-  .mode {font-size: .86rem}
   .logo {height: 29px}
   .lead {gap: 12px; margin-top: 6px}
   h1 {font-size: 1.62rem}
@@ -392,7 +453,11 @@ dialog .buttons {justify-content: flex-end; margin-top: 16px}
   body {height: 100dvh}
   #work {overflow-y: auto}
 }
-[data-motion="false"] * {transition: none !important; animation: none !important}
+[data-motion="false"] *, [data-motion="false"] ::before, [data-motion="false"] ::after {
+  transition: none !important; animation: none !important;
+}
+/* Kept apart: an unsupported pseudo-element would void the whole selector list. */
+[data-motion="false"] ::details-content {transition: none !important}
 [data-motion="false"] #wave {display: none}
 [data-motion="false"] #character > img {display: block}
 @media (forced-colors: active) {
