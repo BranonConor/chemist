@@ -1,0 +1,5 @@
+.DS_Store
+.source-write.lock
+node_modules/
+files/
+*.tmp

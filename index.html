@@ -1,0 +1,377 @@
+<!doctype html>
+<!--
+THESIS: Let people try the designs and follow the work, not operate a bank of switches.
+OWN-WORLD: The approved geometric lettering, an original whole-molecule sketch and fine ink rules.
+STORY: Preview, follow each change to deployment, then decide who joins and when to stop.
+FIRST VIEWPORT: Brief and specimens above a single run plan. The next decision stays at the foot.
+FORM: One comparison sheet with a bonded trail of checkpoints in a resizable side panel.
+-->
+<html lang="en" data-appearance="{{theme}}" data-motion="{{motion}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chemist · Local experiment</title>
+  <link rel="icon" href="/figure-icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="ink" width="0" height="0" aria-hidden="true">
+    <defs>
+      <g id="theme-light" stroke-width="1.9">
+        <path d="M13 7.6c8-1.3 10 10.8 2.6 12.6C7 22.3 4.5 9.1 13 7.6Z"/>
+        <path d="m13.6 1 .2 3M22.9 4.4 20.8 7M27 13.6l-3.4.4m.2 8.9-2.7-2.2m-6.4 6.2-.4-3.3M5 24l2-3M1 14.8l3.2-.5M4 5l2.3 1.9"/>
+      </g>
+      <g id="theme-dark" stroke-width="1.9">
+        <path d="M13.5 2.6C9 11 16.8 18.9 25 16c-3.6 14.8-25.3 11.2-22-4.3 1-4.9 5.2-8.7 10.5-9.1Z"/>
+        <path stroke-width="1.4" d="M21 1q.3 5 5 5.6-4.4.2-5.5 5.3Q20 7.4 16 7q4-.8 5-6Z"/>
+      </g>
+      <g id="theme-system" stroke-width="1.9">
+        <path d="M5 4.4Q14 3.5 24 4q2 .2 2 2.6l-.5 10.6q-.2 2.2-2.5 2.2l-18.4.3Q2 19.5 2 17.6L1.7 7q0-2.5 3.3-2.6ZM14 20l.2 4m-6.4.7q6-.8 12.6-.5"/>
+        <path fill="currentColor" stroke="none" d="M14 6q5-.3 10 0l-.4 11.5-9.6.1Z"/>
+      </g>
+      <path id="circle-choice" d="M39 5C19 .5 2 9 3 22c1 18 37 22 48 8C63 14 39 1 19 7" stroke-width="1.9" pathLength="1"/>
+      <path id="scribble" d="M2 4.6Q19 1.5 68 1.8 44 3 24 5.4" stroke-width="2"/>
+      <path id="ticks" d="M4 10 1.5 5M12 7Q12 4 13 1M19 9l3.5-4" stroke-width="2.2"/>
+      <g id="step-now" stroke-width="1.9">
+        <path d="M12 2Q13 1 14 2L23 7l.2 10q0 1-1 1.5l-9 5q-.6.4-1.4-.1L3 18Q2 17 2.3 16L2 7Z"/>
+        <path d="M8 12q4-.1 9-.6l-3.5-3.3M17 11.4l-3.5 4.3"/>
+      </g>
+      <g id="step-done" stroke-width="1.9">
+        <path d="M18 4Q9 .2 4 7C-4 21 19 31 23 15l-.1-4"/>
+        <path d="m7 12 4 5Q16 8 24 3" pathLength="1" stroke-width="2.6"/>
+      </g>
+      <g id="step-locked" stroke-width="1.7">
+        <path d="M8 11Q7 4 12 4q5-.4 5 6M6 11l13-.5q1 0 1 1.5l-.3 8q0 1-1 1L6 21.4Q5 21 5 20l-.3-8Q5 11 6 11Zm6.4 4v2"/>
+      </g>
+      <g id="step-blocked" stroke-width="2">
+        <path d="M13 2C-1 2-1 23 13 23 26 23 27 2 13 2ZM13 7l-.3 6m0 4 .1.2"/>
+      </g>
+      <g id="bullseye" stroke-width="2.2">
+        <path d="M22 9C-3 9-4 50 23 49c27-1 27-41-1-40Z"/>
+        <path d="M22 16C5 16 5 42 23 42c18-.1 17-26-1-26Z"/>
+        <path d="M22 24c-7 .3-6 11 1 10 6-1 6-10-1-10Z"/>
+        <path d="M5 49q16-1 39 1M8 9 5 6M14 6l-1-4M5 15l-4-1"/>
+      </g>
+      <g id="dart" stroke-width="2.6">
+        <path d="M23 29 45 6" stroke="var(--paper)" stroke-width="6"/>
+        <path d="M23 29Q31 19 45 6M37 14l.3-6.3L45 1.8 44.1 8l6.4-.2-6.7 6.6Z" fill="var(--paper)"/>
+      </g>
+    </defs>
+  </svg>
+
+  <header class="bar wrap">
+    <img class="logo light" width="524" height="128" src="/figure.svg" alt="Chemist">
+    <img class="logo dark" width="524" height="128" src="/figure-reverse.svg" alt="Chemist">
+    <span class="mode">Local simulation<button class="link" id="stage" hidden></button></span>
+    <button id="appearance" type="button" popovertarget="preferences" aria-label="Appearance">
+      <svg width="21" height="21" viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
+      <span>System</span>
+      <svg width="10" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="m1 2 4 4 4-4.2"/></svg>
+    </button>
+    <div id="preferences" popover>
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="themes">
+          <label>
+            <input class="sr" type="radio" name="theme" value="light">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-light"/></svg>
+            <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
+            Light
+          </label>
+          <label>
+            <input class="sr" type="radio" name="theme" value="dark">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-dark"/></svg>
+            <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
+            Dark
+          </label>
+          <label>
+            <input class="sr" type="radio" name="theme" value="system">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><use href="#theme-system"/></svg>
+            <svg class="choice" viewBox="0 0 56 42" aria-hidden="true"><use href="#circle-choice"/></svg>
+            System
+          </label>
+        </div>
+      </fieldset>
+      <label class="motion"><input type="checkbox" id="motion">Play animations</label>
+      <p class="muted" id="reduced" hidden>Your system has reduced motion on.</p>
+      <p id="appearance-error" role="alert">{{warning}}</p>
+    </div>
+  </header>
+
+  <p class="wrap" id="connection" role="status">Opening the experiment…</p>
+  <main class="wrap" id="work" hidden>
+    <div class="lead">
+      <div>
+        <h1 id="title"></h1>
+        <p id="hypothesis"></p>
+      </div>
+      <div id="character">
+        <svg class="bench" viewBox="0 0 128 128" aria-hidden="true" stroke-width="2.3">
+          <path d="M8 130q40-3 113-1M62 134l31-.5m7-.1 7-.6M-6 99l11-1m-6-6 11 .5"/>
+          <path d="m-5 25 8-5 9 5v10l-9 5-8-4.5ZM3 40l-5 8m1-20 4-3m5.5 4v4"/>
+          <circle cx="-4" cy="51" r="3.5"/>
+          <circle cx="17" cy="16" r="1.7" fill="currentColor"/>
+        </svg>
+        <button id="wave" type="button" aria-label="Replay Chemist’s wave" title="Replay wave">
+          <img class="greeting" src="/wave.svg" alt="" draggable="false">
+          <img class="idle" src="/idle.svg" alt="" draggable="false">
+          <svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg>
+        </button>
+        <img src="/molecule.svg" alt="">
+      </div>
+    </div>
+    <div class="tabbar">
+      <div role="tablist" aria-label="Experiment">
+        <button role="tab" id="show-designs" aria-controls="designs" aria-selected="true">Designs<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
+        <button role="tab" id="show-results" aria-controls="results" aria-selected="false" tabindex="-1">Results<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
+        <button role="tab" id="show-history" aria-controls="history" aria-selected="false" tabindex="-1">History<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
+      </div>
+      <button id="edit" class="link">
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14l1-4 9-9 3 3-9 9zM10 3l3 3"/></svg>
+        Edit brief
+      </button>
+    </div>
+
+    <section role="tabpanel" id="designs" aria-labelledby="show-designs">
+      <div class="specimens">
+        <section aria-labelledby="design-a">
+          <h2 id="design-a"><span class="letter">A<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span>Current</h2>
+          <div class="sample"><button data-preview="A" aria-describedby="design-a" aria-haspopup="dialog"></button></div>
+        </section>
+        <section aria-labelledby="design-b">
+          <h2 id="design-b"><span class="letter">B<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span>New label</h2>
+          <div class="sample"><button data-preview="B" aria-describedby="design-b" aria-haspopup="dialog"></button></div>
+        </section>
+        <section aria-labelledby="design-c">
+          <h2 id="design-c"><span class="letter">C<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span>Added hint</h2>
+          <div class="sample"><span id="sample-hint"></span><button data-preview="C" aria-describedby="design-c sample-hint" aria-haspopup="dialog"></button></div>
+        </section>
+      </div>
+      <p class="muted try">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8.3 8Q15 10 21 13.5l-5 1 4.9 5-2 2-5-5.3-1.8 4.6Z"/>
+          <path d="m5 5-2-2M9 4l.6-2.5M4 9l-2.6.3M5.5 13l-2 1.6M13 5.3l2-2"/>
+        </svg>
+        Try any button. Your preview stays out of the results.
+      </p>
+      <div class="note goal">
+        <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use href="#dart"/></svg>
+        <div><h2>What counts as success</h2><p id="goal"></p></div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="results" aria-labelledby="show-results" tabindex="0" hidden>
+      <div id="empty">
+        <svg width="52" height="58" viewBox="0 0 52 58" aria-hidden="true">
+          <g transform="rotate(-6 26 28)" stroke-width="2.2">
+            <path d="M18 16q7-1 16 0M21 16l.3 12L9 46q-3 5 3.5 5l27 .4q6-.1 3.2-5.1L31 28l-.2-12"/>
+            <path d="M14 39q6.5-3.4 12 .1t11.6-.6M21 23h4m-3.7 5 2.2-.2M17 46l5-.3"/>
+            <circle class="fizz" cx="24" cy="8" r="2.7"/>
+            <circle class="fizz" cx="32" cy="3" r="1.3" fill="currentColor"/>
+          </g>
+          <path d="M4 55q19-2 43-.6M39 19l4-3m-2 9 5 .5"/>
+        </svg>
+        <div>
+          <h2>No pilot results yet</h2>
+          <p id="empty-copy"></p>
+        </div>
+      </div>
+      <div id="comparison" hidden>
+        <h2 id="cohort"></h2>
+        <p id="explanation" class="muted"></p>
+        <table>
+          <caption class="sr">Unique simulated viewers who opened a new finding within 10 minutes</caption>
+          <thead><tr><th>Design</th><th>Opened / seen</th><th>Rate</th><th>vs. A</th></tr></thead>
+          <tbody id="rates"></tbody>
+        </table>
+        <p class="muted">Rates use unique footer viewers, including those who never clicked. Differences are in percentage points (pp).</p>
+        <p class="verdict"><b>Inconclusive.</b> These are simulated visits. Changing the copy doesn’t change the simulated behavior.</p>
+        <div id="report" hidden>
+          <h2>Discussion draft</h2>
+          <p class="muted">Saved here, not published.</p>
+          <textarea id="draft" rows="8" aria-label="Discussion draft in Markdown" readonly></textarea>
+          <div class="buttons">
+            <button id="copy">Copy Markdown</button>
+            <a id="download" download="chemist-discussion.md">Download</a>
+          </div>
+          <p role="status" id="copied"></p>
+          <h2 id="cleanup-title">Cleanup PR drafts</h2>
+          <div id="cleanup"></div>
+        </div>
+        <details class="line" id="health">
+          <summary>Rollout checks<span id="health-label"></span></summary>
+          <ul class="checks" id="health-checks"></ul>
+          <table>
+            <caption class="sr">Assignment and load health in this stage</caption>
+            <thead><tr><th>Design</th><th>Assigned</th><th>Errors</th><th>p95 load</th></tr></thead>
+            <tbody id="health-table"></tbody>
+          </table>
+        </details>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="history" aria-labelledby="show-history" tabindex="0" hidden>
+      <div class="note">
+        <svg viewBox="0 0 54 54" aria-hidden="true" stroke-width="2">
+          <g transform="rotate(-7 26 25)">
+            <path d="M9 5q16-1 32 0v42l-32 .8Zm4 43 1 3 31-1 .2-41L41 8M5 13l8-.3M5 22h8M5 31l8-.4M5 40h8"/>
+            <path d="m19 19 6-4 6 3 .2 7-6 3.3-6-3.7Zm12 6 5 2M18 35q7-2 16 0m-16 5 10-.6"/>
+          </g>
+        </svg>
+        <div><h2>Work and decisions</h2>
+          <p class="muted">Chat and canvas share one record. Earlier rounds keep their drafts here.</p>
+        </div>
+      </div>
+      <details class="line" id="earlier" hidden>
+        <summary>Earlier A/A rehearsal</summary>
+        <p>This checked the simulator before a build. It can’t unlock the pilot.</p>
+        <ul class="checks" id="earlier-checks"></ul>
+      </details>
+      <ol id="timeline"></ol>
+      <h2>Try it in chat</h2>
+      <p id="say"></p>
+    </section>
+
+    <section id="run-plan" aria-labelledby="run-title">
+      <div class="bar">
+        <h2 id="run-title">Run plan</h2>
+        <span class="muted" id="round"></span>
+      </div>
+      <ol id="steps">
+        <li>
+          <button class="checkpoint" aria-controls="build">
+            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-now"/></svg>
+            <strong>Build</strong><span></span>
+          </button>
+          <div id="build" class="evidence">
+            <p id="build-copy"></p>
+            <details class="line" id="designs-change">
+              <summary>Footer designs<span></span></summary>
+              <p class="receipt"></p>
+              <p class="muted" id="variant-copy"></p>
+            </details>
+            <details class="line" id="allocation">
+              <summary>Staff assignment<span></span></summary>
+              <p class="receipt"></p>
+              <p>Only simulated staff can join. Try B first (33%), then C (50% of the rest).
+                Two misses give A. A failed lookup shows the original without counting a viewer.</p>
+              <form id="lookup">
+                <label for="actor">Staff number</label>
+                <input id="actor" type="number" min="1" max="3000" value="3" required>
+                <button type="submit">Trace</button>
+              </form>
+              <p class="muted">Try 3 for B, 17 for a later arrival or 201 for the control.</p>
+              <output id="assignment" for="actor"></output>
+              <div class="sample trace" hidden><span id="actor-hint"></span><button id="actor-button" aria-describedby="assignment actor-hint" aria-haspopup="dialog"></button></div>
+            </details>
+            <details class="line" id="events-change">
+              <summary>Views and opens<span></span></summary>
+              <p class="receipt"></p>
+              <p class="muted">Count a viewer once, even without a click. Opening a first-page finding or focusing a new row doesn’t count as success.</p>
+            </details>
+          </div>
+        </li>
+        <li>
+          <button class="checkpoint" aria-controls="verify">
+            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
+            <strong>Verify</strong><span></span>
+          </button>
+          <div id="verify" class="evidence" hidden>
+            <p id="verify-copy"></p>
+            <ul id="deployments"></ul>
+            <details class="line" id="rehearsal" hidden>
+              <summary>Checks and A/A<span id="proof-label"></span></summary>
+              <p class="muted">In the A/A check, every group sees the original button. These test visits never enter the pilot.</p>
+              <ul class="checks" id="proof"></ul>
+            </details>
+          </div>
+        </li>
+        <li>
+          <button class="checkpoint" aria-controls="launch">
+            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
+            <strong>Launch</strong><span></span>
+          </button>
+          <div id="launch" class="evidence" hidden>
+            <p id="launch-copy"></p>
+            <p class="muted">One design per person. Widening the pilot won’t change anyone’s design.</p>
+          </div>
+        </li>
+        <li>
+          <button class="checkpoint" aria-controls="monitor">
+            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
+            <strong>Monitor</strong><span></span>
+          </button>
+          <div id="monitor" class="evidence" hidden>
+            <p id="monitor-copy"></p>
+            <button class="link" id="view-results">See results and checks</button>
+          </div>
+        </li>
+        <li>
+          <button class="checkpoint" aria-controls="conclude">
+            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
+            <strong>Conclude</strong><span></span>
+          </button>
+          <div id="conclude" class="evidence" hidden>
+            <p id="conclude-copy"></p>
+            <button class="link" id="view-drafts">Review drafts</button>
+          </div>
+        </li>
+      </ol>
+    </section>
+    <details class="line" id="boundaries">
+      <summary>What’s simulated?</summary>
+      <p>Chemist builds the three footers and checks the events locally. The PRs, merges, deployments, flags and visits are simulated. Nothing goes to GitHub.</p>
+      <p>In a real rollout, verify each deployed change with enrollment off. An owner approves the pilot and any expansion, can stop at any time, and reviews drafts before publishing.</p>
+    </details>
+  </main>
+
+  <footer hidden>
+    <div class="wrap">
+      <p id="problem" role="alert" hidden></p>
+      <p id="feedback" role="status"></p>
+      <div class="decision">
+        <div role="status" aria-atomic="true"><h2 id="next"></h2><p id="reason" class="muted"></p></div>
+        <div class="buttons">
+          <button class="link" id="stop" hidden>Stop</button>
+          <button id="hold" hidden>Hold</button>
+          <button id="chat">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H8l-4 3v-3H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z"/></svg>
+            <span>Chat</span>
+          </button>
+          <button id="primary" class="primary"></button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="editor" aria-labelledby="edit-title">
+    <form id="brief">
+      <h2 id="edit-title">Edit brief</h2>
+      <label>Experiment title<input name="title" maxlength="64" required></label>
+      <label>Hypothesis<textarea name="hypothesis" maxlength="180" rows="3" required></textarea></label>
+      <label>B · Button label<input name="label" maxlength="40" required></label>
+      <label>C · Hint above the current button<input name="hint" maxlength="68" required></label>
+      <p class="muted">A stays unchanged. Editing the brief clears the build and its checks.</p>
+      <p id="edit-error" role="alert"></p>
+      <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Save brief</button></div>
+    </form>
+  </dialog>
+  <dialog id="trial" aria-labelledby="trial-title">
+    <div class="bar"><h2 id="trial-title"></h2><button data-close>Close</button></div>
+    <div class="note">
+      <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use class="arrow" href="#dart"/></svg>
+      <p id="trial-message" role="status"></p>
+    </div>
+    <div id="rows" role="group" aria-label="Simulated findings"></div>
+    <p id="trial-detail"></p>
+    <p class="muted">Preview only. Clicks and keyboard focus alone don’t count.</p>
+  </dialog>
+  <dialog id="shortcut" aria-labelledby="shortcut-title">
+    <h2 id="shortcut-title">Decide in Copilot</h2>
+    <p>Type one of these in the chat next to this canvas. Both use the same saved experiment.</p>
+    <div id="suggestions"></div>
+    <button data-close>Done</button>
+  </dialog>
+</body>
+</html>
