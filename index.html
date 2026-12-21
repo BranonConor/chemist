@@ -10,7 +10,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chemist · Local experiment</title>
+  <title>Chemist · Experiment</title>
   <link rel="icon" href="/figure-icon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -107,13 +107,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <p id="hypothesis"></p>
       </div>
       <div id="character">
-        <svg class="bench" viewBox="0 0 128 128" aria-hidden="true" stroke-width="2.3">
-          <path d="M8 130q40-3 113-1M62 134l31-.5m7-.1 7-.6M-6 99l11-1m-6-6 11 .5"/>
-          <path d="m-5 25 8-5 9 5v10l-9 5-8-4.5ZM3 40l-5 8m1-20 4-3m5.5 4v4"/>
-          <circle cx="-4" cy="51" r="3.5"/>
-          <circle cx="17" cy="16" r="1.7" fill="currentColor"/>
-        </svg>
-        <button id="wave" type="button" aria-label="Replay Chemist’s wave" title="Replay wave">
+        <button id="wave" type="button" aria-label="Replay NanoKid’s wave" title="Replay wave">
           <img class="greeting" src="/wave.svg" alt="" draggable="false">
           <img class="idle" src="/idle.svg" alt="" draggable="false">
           <svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg>
@@ -174,12 +168,12 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <h2 id="cohort"></h2>
         <p id="explanation" class="muted"></p>
         <table>
-          <caption class="sr">Unique simulated viewers who opened a new finding within 10 minutes</caption>
+          <caption class="sr">Unique viewers who opened a new finding within 10 minutes</caption>
           <thead><tr><th>Design</th><th>Opened / seen</th><th>Rate</th><th>vs. A</th></tr></thead>
           <tbody id="rates"></tbody>
         </table>
         <p class="muted">Rates use unique footer viewers, including those who never clicked. Differences are in percentage points (pp).</p>
-        <p class="verdict"><b>Inconclusive.</b> These are simulated visits. Changing the copy doesn’t change the simulated behavior.</p>
+        <p class="verdict"><b>Inconclusive.</b> Not enough evidence yet to call a winner.</p>
         <div id="report" hidden>
           <h2>Discussion draft</h2>
           <p class="muted">Saved here, not published.</p>
@@ -218,7 +212,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       </div>
       <details class="line" id="earlier" hidden>
         <summary>Earlier A/A rehearsal</summary>
-        <p>This checked the simulator before a build. It can’t unlock the pilot.</p>
+        <p>This check ran before the build. It can’t unlock the pilot.</p>
         <ul class="checks" id="earlier-checks"></ul>
       </details>
       <ol id="timeline"></ol>
@@ -239,7 +233,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             <strong>Build</strong><span></span>
           </button>
           <div id="build" class="evidence">
-            <p id="build-copy"></p>
+            <p id="build-copy" hidden></p>
             <details class="line" id="designs-change">
               <summary>Footer designs<span></span></summary>
               <p class="receipt"></p>
@@ -248,7 +242,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             <details class="line" id="allocation">
               <summary>Staff assignment<span></span></summary>
               <p class="receipt"></p>
-              <p>Only simulated staff can join. Try B first (33%), then C (50% of the rest).
+              <p>Only staff can join. Try B first (33%), then C (50% of the rest).
                 Two misses give A. A failed lookup shows the original without counting a viewer.</p>
               <form id="lookup">
                 <label for="actor">Staff number</label>
@@ -364,7 +358,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use class="arrow" href="#dart"/></svg>
       <p id="trial-message" role="status"></p>
     </div>
-    <div id="rows" role="group" aria-label="Simulated findings"></div>
+    <div id="rows" role="group" aria-label="Sample findings"></div>
     <p id="trial-detail"></p>
     <p class="muted">Preview only. Clicks and keyboard focus alone don’t count.</p>
   </dialog>

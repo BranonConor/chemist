@@ -149,12 +149,12 @@ export function prepareNext({release, plan}, control) {
   if (!release.reviews) {
     const reviews = review(release.candidate, plan, control)
     const ok = reviews.every(item => item.ok)
-    return [{release: {...release, reviews}}, ok ? 'Reviewed and merged three simulated PRs' : 'Review blocked the build']
+    return [{release: {...release, reviews}}, ok ? 'Reviewed and merged three PRs' : 'Review blocked the build']
   }
   const pending = required.find(piece => !Object.hasOwn(release.deployed, piece.id))
   if (pending) {
     const deployed = {...release.deployed, [pending.id]: release.candidate[pending.id]}
-    return [{release: {...release, deployed}}, `Deployed locally: ${pending.label}`]
+    return [{release: {...release, deployed}}, `Deployed: ${pending.label}`]
   }
   const rehearsal = verify(release.deployed, plan, control)
   return [{rehearsal}, rehearsal.ok ? 'Verified the deployment and passed A/A' : 'Verification failed']

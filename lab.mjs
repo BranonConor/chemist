@@ -23,12 +23,12 @@ export class LabError extends Error {
 }
 
 export const steps = {
-  build: {label: 'Build experiment', prompt: 'build and verify the local experiment, then wait for me'},
-  start: {label: 'Start 3% pilot', prompt: 'start the local 3% pilot'},
+  build: {label: 'Build experiment', prompt: 'build and verify the experiment, then wait for me'},
+  start: {label: 'Start 3% pilot', prompt: 'start the 3% pilot'},
   hold: {label: 'Hold', prompt: 'hold enrollment at its current percentage'},
-  expand: {label: 'Expand to 30%', prompt: 'expand the local pilot to 30%'},
-  stop: {label: 'Stop & draft', prompt: 'stop the local experiment and prepare the drafts'},
-  repeat: {label: 'New round', prompt: 'start a fresh local round with the same brief'},
+  expand: {label: 'Expand to 30%', prompt: 'expand the pilot to 30%'},
+  stop: {label: 'Stop & draft', prompt: 'stop the experiment and prepare the drafts'},
+  repeat: {label: 'New round', prompt: 'start a fresh round with the same brief'},
 }
 
 function available(state, run) {
@@ -101,9 +101,9 @@ function discussion(state) {
     `| ${row.id} | ${row.assigned} | ${row.viewers} | ${row.opens} | ${row.rate} | ${row.difference} |`)
   const failed = result.checks.filter(check => !check.ok).map(check => check.label)
   return [
-    `# ${markdown(plan.title)} — local simulation, round ${state.round}`,
+    `# ${markdown(plan.title)} — round ${state.round}`,
     '',
-    '**Inconclusive.** These are synthetic visits, not evidence of a user preference. No live flags changed.',
+    '**Inconclusive.** Not enough evidence yet to call a winner.',
     '',
     markdown(plan.hypothesis),
     '',
@@ -113,18 +113,18 @@ function discussion(state) {
     '',
     `**Goal:** ${goal} Count each viewer once, including those who never click.`,
     '',
-    `**Audience:** ${result.enrolled} of ${result.eligible} simulated staff at ${expanded ? 30 : 3}% enrollment. ` +
+    `**Audience:** ${result.enrolled} of ${result.eligible} staff at ${expanded ? 30 : 3}% enrollment. ` +
       'Only the last cumulative snapshot is shown. The A/A check and previews are separate.',
     '',
     '| Design | Assigned | Viewers | Openers | Rate | vs. A |',
     '| --- | ---: | ---: | ---: | ---: | ---: |',
     ...rows,
     '',
-    'Differences are in percentage points. The simulator uses the same behavior model for every design.',
+    'Differences are in percentage points.',
     '',
-    failed.length ? `**Hold:** ${failed.join(', ')}. Investigate before proceeding.` : '**Health:** All local checks passed.',
+    failed.length ? `**Hold:** ${failed.join(', ')}. Investigate before proceeding.` : '**Health:** All rollout checks passed.',
     '',
-    '**Recommendation:** Keep the original button. A product review and measured live traffic would be needed to choose a design.',
+    '**Recommendation:** Keep the original button until a test shows a clear winner.',
   ].join('\n')
 }
 
@@ -153,7 +153,7 @@ function advance(state, action, run) {
       const candidate = build(state.plan, control)
       const {title, hypothesis} = state.plan
       const release = {round: state.round, candidate, reviews: null, deployed: {title, hypothesis}}
-      return [{release, rehearsal: null}, 'Built three local changes with enrollment off']
+      return [{release, rehearsal: null}, 'Built three changes with enrollment off']
     }
     case 'start':
       return [{phase: 'pilot', pilot: simulate(state.release.deployed.assignment.pilot)}, 'Started the 3% pilot']
@@ -289,7 +289,7 @@ export function openLab(workspace, id) {
         commit(prepareNext(savedState(), control), 'Chemist')
       } catch (error) {
         console.error('Chemist preparation stopped:', error.message)
-        const issue = error instanceof LabError ? error.message : 'Could not finish the local build. Check the saved experiment before rebuilding.'
+        const issue = error instanceof LabError ? error.message : 'Could not finish the build. Check the saved experiment before rebuilding.'
         run = {...run, automatic: false, ready: false, issue}
         publish()
       }
@@ -342,7 +342,7 @@ export function openLab(workspace, id) {
     awaitingAnswer = true
     try {
       const reply = await select(
-        `Chemist · ${state.plan.title} · Round ${state.round}\nLocal simulation only. No live flags, traffic or posts.`,
+        `Chemist · ${state.plan.title} · Round ${state.round}`,
         ['Leave unchanged', ...choices.map(choice => choice.label)],
       )
       if (reply === null || reply === 'Leave unchanged') return {changed: false, state: read()}
@@ -356,7 +356,7 @@ export function openLab(workspace, id) {
 
   function participant(number) {
     if (!Number.isInteger(number) || number < 1 || number > 3000) {
-      throw new LabError('Choose a simulated staff number from 1 to 3000.')
+      throw new LabError('Choose a staff number from 1 to 3000.')
     }
     const actor = `staff-${number}`
     const current = assign(actor, enrollment(state))

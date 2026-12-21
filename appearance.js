@@ -4,7 +4,11 @@ const preferences = document.querySelector('#preferences')
 const motion = document.querySelector('#motion')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const wave = document.querySelector('#wave')
-const gestures = [['glance', 3600], ['bubble', 5400], ['hop', 7800]]
+// Each pose and the pause before it. An idle wave reuses the greeting, but unlike a
+// requested wave, activity cuts it short.
+const gestures = [
+  ['glance', 1800], ['bubble', 2600], ['hop', 2000], ['glance', 3200], ['wave', 3600], ['hop', 2400],
+]
 let animate = root.dataset.motion === 'true'
 let inView = false
 let greeted = false
@@ -33,6 +37,9 @@ function rest() {
 }
 
 function replay() {
+  // Flush styles so a requested wave restarts instead of finishing an idle one.
+  delete wave.dataset.idle
+  void wave.offsetWidth
   wave.classList.add('waving')
   rest()
 }

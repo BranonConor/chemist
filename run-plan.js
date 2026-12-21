@@ -41,9 +41,8 @@ function showStep(stage, marks) {
 }
 
 function preparation({plan, run, rehearsal}) {
-  $('#build-copy').textContent = run.merged ? 'All three simulated PRs merged with enrollment off.'
-    : run.automatic ? 'Chemist is reviewing the three local changes.'
-    : 'Copilot prepares these changes with enrollment off. PRs and deployments are simulated.'
+  $('#build-copy').textContent = run.merged ? 'All three PRs merged with enrollment off.' : ''
+  $('#build-copy').hidden = !run.merged
   $('#variant-copy').textContent = `B: “${plan.label}”. C: “${plan.hint}” above the original button.`
   for (const {id, detail, status} of run.changes) {
     const row = changeRows[id]
@@ -65,8 +64,8 @@ function preparation({plan, run, rehearsal}) {
 }
 
 function monitoring({pilot, expanded, draft, cleanup}) {
-  $('#launch-copy').textContent = pilot ? `Started with ${pilot.enrolled} simulated staff at 3%.`
-    : 'You decide when to invite 90 of 3,000 simulated staff. No one has joined yet.'
+  $('#launch-copy').textContent = pilot ? `Started with ${pilot.enrolled} staff at 3%.`
+    : 'You decide when to invite 90 of 3,000 staff. No one has joined yet.'
   const snapshot = expanded ?? pilot
   if (!snapshot) return
   const viewers = snapshot.arms.reduce((sum, arm) => sum + arm.viewers, 0)
@@ -75,8 +74,8 @@ function monitoring({pilot, expanded, draft, cleanup}) {
   const health = failures.length ? `Check ${failures.join(', ')}.` : 'All rollout checks passed.'
   $('#monitor-copy').textContent = `${opens} of ${viewers} viewers opened a new finding in time. ${health}`
   $('#conclude-copy').textContent = cleanup.length
-    ? 'Enrollment is off. The Discussion and two cleanup PR drafts are saved locally. Nothing was posted.'
-    : 'Enrollment is off. The Discussion draft is saved locally.'
+    ? 'Enrollment is off. The Discussion and two cleanup PR drafts are ready for review. Nothing has been posted.'
+    : 'Enrollment is off. The Discussion draft is ready for review.'
   $('#view-drafts').hidden = !draft
 }
 

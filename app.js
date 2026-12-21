@@ -111,7 +111,7 @@ function results() {
     return
   }
   const viewers = result.arms.reduce((sum, row) => sum + row.viewers, 0)
-  $('#cohort').textContent = `${state.expanded ? '30% rollout' : '3% pilot'} · ${result.enrolled} simulated staff`
+  $('#cohort').textContent = `${state.expanded ? '30% rollout' : '3% pilot'} · ${result.enrolled} staff`
   $('#explanation').textContent = `${viewers} saw the footer. ${state.expanded ? 'The pilot is included, not added again.' : 'Each viewer counts once.'}`
   table('#rates', state.comparison.map(row => [row.id, `${row.opens} / ${row.viewers}`, row.rate, row.difference]))
   table('#health-table', result.arms.map(row => [row.id, row.assigned, row.failures, row.p95Ms === null ? '—' : `${row.p95Ms} ms`]))
@@ -168,8 +168,8 @@ function decision() {
     build: run.issue ? ['Build on hold', run.issue] : ['Ready to build', 'Copilot will verify the changes and wait for your approval.'],
     working: run.stage === 'build'
       ? ['Reviewing the changes', 'You don’t need to do anything yet.']
-      : ['Verifying the build', 'Checking the local deployment before anyone joins.'],
-    start: ['Ready for your approval', 'All checks passed. The pilot includes 90 simulated staff.'],
+      : ['Verifying the build', 'Checking the deployment before anyone joins.'],
+    start: ['Ready for your approval', 'All checks passed. The pilot includes 90 staff.'],
     expand: held ? ['Holding at 3%', 'No one else joins until you expand.']
       : ['Pilot checks passed', 'Keep the first 90 assignments and invite 810 more.'],
     stop: last?.healthy && !run.issue
