@@ -383,10 +383,10 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
   </main>
 
   <footer hidden>
-    <svg class="paper-edge" width="100%" height="18" aria-hidden="true"><use href="#paper-edge"/></svg>
     <div class="wrap">
       <p id="problem" role="alert" hidden></p>
       <p id="feedback" role="status"></p>
+      <div id="cue" class="sr" role="status" aria-atomic="true"><h2 id="next"></h2><p id="reason" class="muted"></p></div>
       <div class="decision">
         <button class="link" id="step" type="button">
           <svg class="meter" viewBox="0 0 64 8" aria-hidden="true">
@@ -398,7 +398,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </svg>
           <span id="step-label"></span>
         </button>
-        <div id="cue" class="sr" role="status" aria-atomic="true"><h2 id="next"></h2><p id="reason" class="muted"></p></div>
         <div class="buttons">
           <button id="primary" class="primary" aria-describedby="reason"></button>
           <button id="hold" hidden>Hold</button>

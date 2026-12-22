@@ -47,19 +47,17 @@ body {
   color-scheme: inherit; color: var(--ink); background: var(--paper);
 }
 .wrap {width: 100%; padding-inline: var(--pad)}
-.bar, .tabbar, .buttons, [role="tablist"], .line summary {
+.bar, .tabbar, .decision, .buttons, [role="tablist"], .line summary {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.bar, .tabbar {justify-content: space-between}
+.bar, .tabbar, .decision {justify-content: space-between}
 header, footer {position: relative; z-index: 2; flex: none; background: var(--paper)}
 header {padding-block: 10px}
-/* The paper behind the ink masks scrolling content along both edges. */
-.paper-edge {position: absolute; inset-inline: 0; pointer-events: none}
-header .paper-edge {top: calc(100% - 2px)}
-footer .paper-edge {bottom: calc(100% - 2px); rotate: 180deg}
-#work, #connection {padding-block: 40px}
+/* The paper behind the ink masks scrolling content along the header. */
+.paper-edge {position: absolute; inset: calc(100% - 2px) 0 auto; pointer-events: none}
+#work, #connection {padding-block: 40px 24px}
 svg {fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; flex: none}
 .ink {position: absolute}
 h1, h2, p {margin: 0}
@@ -205,7 +203,7 @@ body:has(#preferences:popover-open) button {transition: none}
 [data-appearance="dark"] #character img {filter: invert(1)}
 [data-appearance="dark"] .kid {filter: invert(1)}
 
-#work {flex: 1; scroll-padding-block: 40px}
+#work {flex: 1; scroll-padding-block: 40px 24px}
 /* Both page sections share one heading, so spacing and type do the sectioning. */
 .section {margin-top: 32px; scroll-margin-top: 4px}
 .section-head {display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px}
@@ -479,15 +477,16 @@ tbody .letter {width: 27px; height: 27px; font-size: .92rem}
 #cleanup-title {margin-block: 20px 8px}
 #cleanup p {user-select: text; font-size: .95rem}
 
-footer .wrap {padding-block: 8px 12px}
-.decision {display: flex; flex-direction: column; align-items: flex-start; gap: 4px}
-.decision p, #feedback:empty {margin-top: 0}
+footer {border-top: 1px solid var(--rule)}
+footer .wrap {padding-block: 10px}
+.decision .buttons {min-width: 0; justify-content: flex-end}
+#cue p, #feedback:empty {margin-top: 0}
 #next {font-size: .98rem; line-height: 1.35}
 #reason {font-size: .86rem; line-height: 1.4}
 .decision.turn #step {animation: turn 360ms var(--settle) backwards}
 @keyframes turn {from {opacity: 0; translate: 0 6px}}
 #step {
-  min-height: 24px; padding: 0; gap: 8px; color: var(--muted);
+  flex: none; min-height: 24px; padding: 0; gap: 8px; color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 #step:hover {color: var(--ink)}
@@ -513,7 +512,7 @@ footer .wrap {padding-block: 8px 12px}
   display: inline-block; max-width: 100%; height: var(--control); line-height: calc(var(--control) - 2px);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#problem:not([hidden]), #feedback:not(:empty) {margin: 0 0 8px}
+#problem:not([hidden]), #feedback:not(:empty), #cue:not(.sr) {margin: 0 0 8px}
 dialog {
   width: min(calc(100% - 24px), 520px); max-height: calc(100dvh - 24px);
   padding: 14px 20px 18px; color: var(--ink); border: 1px solid var(--rule); border-radius: 12px;
@@ -559,15 +558,20 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .variant:last-child {padding-right: 0}
   .variant + .variant {border-top: none; border-left: 1px solid var(--rule)}
 }
-/* One breakpoint: header buttons drop their labels and NanoKid steps aside together. */
+/* Leave room for Hold and Stop even when the stepper shares the row. */
+@media (max-width: 599px) {
+  .buttons:has(#hold:not([hidden])) #chat span,
+  .buttons:has(#stop:not([hidden])) #chat span {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
+  .buttons:has(#hold:not([hidden])) #chat, .buttons:has(#stop:not([hidden])) #chat {width: var(--control); padding: 0}
+}
+/* Stack the actions when the header drops its labels. */
 @media (max-width: 519px) {
   :is(#edit, #appearance) span {display: none}
   #character {display: none}
   #edit {width: var(--control); padding: 0}
   #appearance {padding-inline: 6px}
-  .buttons:has(#hold:not([hidden])) #chat span,
-  .buttons:has(#stop:not([hidden])) #chat span {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
-  .buttons:has(#hold:not([hidden])) #chat, .buttons:has(#stop:not([hidden])) #chat {width: var(--control); padding: 0}
+  .decision {flex-direction: column; align-items: flex-start; gap: 4px}
+  .decision .buttons {justify-content: flex-start}
   /* Without NanoKid the goal takes the whole column and wraps freely. */
   .lead > div {flex: 1 1 auto; min-width: 0}
   .hypothesis p {flex: 1; min-width: 0; max-width: none; text-wrap: pretty; overflow-wrap: anywhere}
