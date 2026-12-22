@@ -112,6 +112,22 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <p id="appearance-error" role="alert">{{warning}}</p>
       </div>
     </div>
+    <svg class="header-edge" width="100%" height="18" aria-hidden="true">
+      <defs>
+        <path id="squiggle-line" d="M-6-5V11L0 8
+          C7 4.5 10 .5 16 5S21 16 30 11C37 7 38 2 43 3S49 15 56 11
+          C61 8 62 4 66 5S70 14 77 12C84 10 93-1 100 4S110 17 118 11
+          C126 6 126 1 132 3S143 17 151 11C163 2 151 .5 155 7S166 15 174 9
+          C181 4 182 3 186 5S191 15 197 11C203 8 204 0 211 3S221 17 229 11
+          C236 6 238 2 243 4S251 14.5 264 8L270 5V-5"/>
+      </defs>
+      <pattern id="squiggle" patternUnits="userSpaceOnUse" width="264" height="18">
+        <use href="#squiggle-line" fill="var(--paper)" stroke="var(--paper)" stroke-width="7"/>
+        <use href="#squiggle-line" stroke-width="1.8"/>
+        <path stroke-width="1.15" d="M33 10Q41-2 47 7M93 4C104-4 111 21 121 10M201 9Q207 1 213 6M222 12Q228 17 236 7"/>
+      </pattern>
+      <rect width="100%" height="100%" fill="url(#squiggle)" stroke="none"/>
+    </svg>
   </header>
 
   <p class="wrap" id="connection" role="status">Opening the experiment…</p>
