@@ -56,8 +56,7 @@ body {
 header {position: relative; z-index: 2; padding-block: 10px}
 /* Let scrolling content disappear along the ink, not a straight cut above it. */
 .header-edge {position: absolute; inset: calc(100% - 2px) 0 auto; pointer-events: none}
-#work, #connection {padding-top: 7px}
-#work {scroll-padding-top: 16px}
+#work, #connection {padding-top: 16px}
 svg {fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; flex: none}
 .ink {position: absolute}
 h1, h2, p {margin: 0}
@@ -203,7 +202,7 @@ body:has(#preferences:popover-open) button {transition: none}
 [data-appearance="dark"] #character img {filter: invert(1)}
 [data-appearance="dark"] .kid {filter: invert(1)}
 
-#work {flex: 1; padding-bottom: 8px; scroll-padding-block: 8px}
+#work {flex: 1; padding-bottom: 8px; scroll-padding-block: 16px 8px}
 /* Both page sections share one heading, so spacing and type do the sectioning. */
 .section {margin-top: 32px; scroll-margin-top: 4px}
 .section-head {display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px}
