@@ -228,6 +228,12 @@ body:has(#preferences:popover-open) button {transition: none}
   animation: scribble 230ms var(--settle);
 }
 @keyframes scribble {from {clip-path: inset(0 100% 0 0)} to {clip-path: inset(0)}}
+/* One pencil underline for step labels and design names, so the two can't drift. */
+.inked {position: relative; min-width: 0}
+.inked > svg {display: none; position: absolute; left: -2px; bottom: -4px; width: calc(100% + 3px); height: 6px}
+:is(.checkpoint:enabled:is(:hover, :focus-visible), .variant:is(:hover, :focus-within)) .inked > svg {
+  display: block; animation: scribble 230ms var(--settle);
+}
 .variants {display: grid; border-bottom: 1px solid var(--rule)}
 .variant {display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-block: 14px}
 .variant + .variant {border-top: 1px solid var(--rule)}
@@ -336,8 +342,7 @@ details[open]::details-content {
 .checkpoint[data-mark="locked"] .ring {display: none}
 .checkpoint[data-mark="locked"] .glyph {width: 25px; height: 25px}
 .badge .flick {display: none; position: absolute; left: -9px; top: -5px; width: 16px; rotate: -45deg}
-.checkpoint strong {position: relative; font-weight: 600}
-.checkpoint strong svg {display: none; position: absolute; left: -2px; bottom: -4px; width: calc(100% + 3px); height: 6px}
+.checkpoint strong {font-weight: 600}
 .checkpoint .status {margin-left: auto; font-weight: 450; font-size: .91rem; text-align: end; color: var(--muted)}
 .checkpoint:not(:disabled)::after {
   content: ""; width: 6px; height: 6px; flex: none; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
@@ -346,7 +351,6 @@ details[open]::details-content {
 .checkpoint[aria-expanded="true"]::after {transform: rotate(225deg); translate: 0 3px}
 .checkpoint:hover {background: transparent}
 /* Unlocked rows answer hover with the tab underline and the card's ring flick. */
-.checkpoint:enabled:is(:hover, :focus-visible) strong svg {display: block; animation: scribble 230ms var(--settle)}
 .checkpoint:enabled:is(:hover, :focus-visible) .flick {display: block; animation: flick 170ms ease-out}
 .checkpoint:active:enabled {background: var(--soft)}
 .checkpoint:disabled {color: var(--muted); opacity: 1; cursor: default}
