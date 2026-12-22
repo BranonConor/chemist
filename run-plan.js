@@ -7,6 +7,10 @@ const labels = {
   planned: 'Planned', building: 'Building', open: 'Opened', approved: 'Approved', closed: 'Closed',
 }
 const tones = {missing: 'danger', failed: 'danger', blocked: 'danger', closed: 'danger', merged: 'done', deployed: 'done'}
+const included = {ui: 'UI', telemetry: 'Telemetry', flag: 'Flag'}
+const flagLabels = {planned: 'Planned', created: 'Created, off', in_code: 'In code', error: 'Needs attention'}
+const flagTones = {in_code: 'done', error: 'danger'}
+const reasons = {met: 'The stopping rule is met.', max: 'The maximum days have passed.', stopped: 'The owner stopped the rollout.'}
 const counts = ['no', 'one', 'two', 'three', 'four']
 const rows = new Map()
 
@@ -35,6 +39,28 @@ function age(activity) {
 function ageText(activity) {
   const {minutes, quiet, silent} = age(activity)
   return silent ? 'Copilot hasn’t reported in a while. Ask in chat.' : quiet ? `Last update ${minutes} min ago` : ''
+}
+
+// "5 min ago", "3 h ago", "2 days ago": how long since Copilot last read the numbers.
+export function since(at) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000))
+  if (minutes < 60) return minutes < 1 ? 'just now' : `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours} h ago` : plural(Math.floor(hours / 24), 'day') + ' ago'
+}
+
+export function ruleText(rule) {
+  if (!rule) return ''
+  const days = rule.minDays === rule.maxDays ? plural(rule.maxDays, 'day')
+    : `${rule.maxDays} days, whichever comes first; at least ${plural(rule.minDays, 'day')}`
+  const guards = rule.guardrails.length ? ` Guardrails: ${rule.guardrails.map(item => `${item.metric} ${item.limit}`).join('; ')}.` : ''
+  return `Stops at ${rule.minPerGroup.toLocaleString('en-US')} people per group or ${days}.${guards}`
+}
+
+// "412 / 900 per group · day 5 of 14"
+export function progressText(monitor) {
+  const size = monitor.minPerGroup ? `${monitor.smallest.toLocaleString('en-US')} / ${monitor.minPerGroup.toLocaleString('en-US')} per group` : ''
+  return [size, monitor.maxDays ? `day ${monitor.day} of ${monitor.maxDays}` : ''].filter(Boolean).join(' · ')
 }
 
 function disclose(button, open) {
@@ -85,6 +111,7 @@ function row(id) {
   const meta = element('p', 'pr-meta')
   const waiting = element('span', 'waiting')
   const size = element('span', 'size')
+  const includes = element('span', 'includes')
   const link = element('a', 'linked', 'Linked PR')
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
@@ -95,7 +122,7 @@ function row(id) {
   kid.setAttribute('aria-hidden', 'true')
   now.append(kid, 'Building now')
   const stale = element('span', 'stale')
-  meta.append(now, waiting, size, link, session, stale)
+  meta.append(now, waiting, size, includes, link, session, stale)
   const detail = element('p', 'pr-detail muted')
   const flag = element('p', 'flag')
   flag.innerHTML = '<svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-blocked"/></svg>'
@@ -103,7 +130,7 @@ function row(id) {
   flag.append(flagText)
   const fix = element('p', 'fix muted', 'Checks failed → Copilot pushed a fix')
   item.append(head, meta, detail, flag, fix)
-  const parts = {item, title, chip, waiting, size, link, session, now, kid, stale, detail, flag, flagText, fix}
+  const parts = {item, title, chip, waiting, size, includes, link, session, now, kid, stale, detail, flag, flagText, fix}
   rows.set(id, parts)
   return parts
 }
@@ -129,6 +156,8 @@ function pullRequests({mode, changes, approved, activity}) {
     parts.waiting.hidden = !parts.waiting.textContent
     parts.size.textContent = approved && change.size ? change.size : ''
     parts.size.hidden = !parts.size.textContent
+    parts.includes.textContent = live ? (change.includes ?? []).map(part => included[part]).join(' · ') : ''
+    parts.includes.hidden = !parts.includes.textContent
     parts.link.hidden = !change.linked
     parts.link.textContent = change.number ? `PR #${change.number}` : 'Linked PR'
     parts.session.hidden = !approved || live
@@ -151,6 +180,38 @@ function pullRequests({mode, changes, approved, activity}) {
   if (items.some((item, index) => list.children[index] !== item) || list.children.length !== items.length) {
     list.replaceChildren(...items)
   }
+}
+
+// Each flag the build creates: its exact name, a link to it in the flag tool and its state.
+function flagList({flags, approved, proposed, stoppingRule}) {
+  $('#flags').hidden = !flags.length
+  const key = JSON.stringify([flags, approved])
+  const list = $('#flag-list')
+  if (list.dataset.key !== key) {
+    list.dataset.key = key
+    list.replaceChildren(...flags.map(flag => {
+      const item = element('li', 'pr')
+      const head = element('div', 'pr-head')
+      const chip = element('span', 'chip', flagLabels[flag.state])
+      chip.dataset.tone = flagTones[flag.state] ?? ''
+      head.append(element('strong', '', flag.name), chip)
+      const meta = element('p', 'pr-meta')
+      meta.append(element('span', '', flag.purpose))
+      if (flag.url) {
+        const link = element('a', 'linked', 'Open flag')
+        link.href = flag.url
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        meta.append(link)
+      }
+      item.append(head, meta)
+      if (flag.note) item.append(element('p', 'pr-detail muted', flag.note))
+      return item
+    }))
+  }
+  const rule = proposed && !approved ? ruleText(stoppingRule) : ''
+  $('#rule').textContent = rule
+  $('#rule').hidden = !rule
 }
 
 // While Copilot plans a live build, NanoKid stands in for the PR list.
@@ -177,30 +238,69 @@ export function showAges(state) {
   pullRequests(state.run)
 }
 
+// Live Verify: GitHub's checks on each merged PR, Copilot's flag and telemetry
+// checks with their evidence, then the person's look at each variant in production.
+function verification(run) {
+  const total = run.changes.length
+  const pending = run.review.filter(item => item.shipped && !item.verdict).map(item => item.variant)
+  const waiting = run.review.filter(item => !item.shipped).map(item => item.variant)
+  const passed = run.verification.filter(check => check.status === 'pass').length
+  $('#verify-copy').textContent = run.verified ? 'Checks passed, and every experimental design looks right in production.'
+    : !run.built ? (run.stage === 'build' && run.issue) || `${every(total)} must merge and every flag must exist before Verify.`
+    : run.issue ?? (!run.verification.length ? 'Copilot checks the flags and telemetry, then captures each design in production.'
+      : `${passed} of ${plural(run.verification.length, 'check')} passed.`)
+  $('#deployments').replaceChildren(...(run.merged ? run.facts : run.changes).map(({title, status, detail, ok}) => {
+    const item = document.createElement('li')
+    const text = run.merged ? detail : status === 'merged' ? 'Merged' : 'Not merged yet'
+    const label = element('span', '', text)
+    if (run.merged && !ok) label.dataset.tone = 'danger'
+    item.append(title, label)
+    return item
+  }))
+  const list = $('#agent-checks')
+  list.hidden = !run.verification.length
+  list.replaceChildren(...run.verification.map(check => {
+    const item = document.createElement('li')
+    item.className = check.status === 'fail' ? 'failed' : check.status
+    item.append(element('strong', '', `${check.status === 'fail' ? 'Failed: ' : check.status === 'pending' ? 'Checking: ' : ''}${check.label}`))
+    if (check.evidence) item.append(element('p', '', check.evidence))
+    if (check.url) {
+      const link = element('a', '', 'Evidence')
+      link.href = check.url
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      item.append(link)
+    }
+    return item
+  }))
+  const parity = !run.built ? ''
+    : pending.length ? `Your turn: check ${pending.join(' and ')} in production against the design in Designs.`
+    : waiting.length ? `Copilot captures ${waiting.join(' and ')} in production, enabled for you only. Then you check it.`
+    : run.review.length ? 'Every experimental design looks right in production.' : ''
+  $('#parity-copy').textContent = parity
+  $('#parity-copy').hidden = !parity
+  $('#view-designs').hidden = !pending.length
+}
+
 function preparation({mode, run, rehearsal}) {
   const live = mode === 'live'
   const total = run.changes.length
   const merged = run.changes.filter(change => ['merged', 'deployed'].includes(change.status)).length
-  const copy = run.issue && !run.automatic ? run.issue
+  const flags = live ? run.flags.length : 0
+  const ready = live ? run.flags.filter(flag => ['created', 'in_code'].includes(flag.state)).length : 0
+  const copy = run.issue && !run.automatic && run.stage === 'build' ? run.issue
     : live && !run.proposed ? (run.activity?.state === 'planning' ? '' : 'Ask Copilot in chat to propose the PRs for this brief.')
     : !run.approved ? ''
-    : live ? (run.merged ? `${every(total)} merged.` : `${merged} of ${plural(total, 'PR')} merged.`)
+    : live ? (run.built ? `${every(total)} merged, and every flag is created and off.`
+      : `${merged} of ${plural(total, 'PR')} merged · ${ready} of ${plural(flags, 'flag')} created, off.`)
     : run.merged ? `${every(total)} merged with enrollment off.`
     : `${merged} of ${total} PRs merged. Enrollment stays off.`
   $('#build-copy').textContent = copy
   $('#build-copy').hidden = !copy
   pullRequests(run)
   if (live) {
-    $('#verify-copy').textContent = run.verified ? 'Every PR merged with its checks green.'
-      : run.issue ?? (run.merged ? 'Waiting for checks to finish on the merged PRs.' : `${every(total)} must merge before Verify.`)
-    $('#deployments').replaceChildren(...(run.merged ? run.facts : run.changes).map(({title, status, detail, ok}) => {
-      const item = document.createElement('li')
-      const text = run.merged ? detail : status === 'merged' ? 'Merged' : 'Not merged yet'
-      const label = element('span', '', text)
-      if (run.merged && !ok) label.dataset.tone = 'danger'
-      item.append(title, label)
-      return item
-    }))
+    flagList(run)
+    verification(run)
     $('#rehearsal').hidden = true
     return
   }
@@ -220,13 +320,8 @@ function monitoring({mode, run, pilot, expanded, draft, cleanup}) {
   const live = mode === 'live'
   $('#launch-note').hidden = live
   $('#view-results').hidden = live
-  if (live) {
-    $('#launch-copy').textContent = `${run.locked} to show the variants to people. No one is enrolled.`
-    $('#monitor-copy').textContent = 'Results need a feature flag connection.'
-    $('#conclude-copy').textContent = 'Copilot drafts the findings after a launch.'
-    $('#view-drafts').hidden = true
-    return
-  }
+  if (live) return liveMonitoring(run, draft)
+  $('#launch-flags').hidden = $('#monitor-note').hidden = $('#outcomes').hidden = true
   $('#launch-copy').textContent = pilot ? `Started with ${pilot.enrolled} people at 3%.`
     : 'You decide when to invite 90 of 3,000 eligible people. No one has joined yet.'
   const snapshot = expanded ?? pilot
@@ -240,6 +335,74 @@ function monitoring({mode, run, pilot, expanded, draft, cleanup}) {
     ? `Enrollment is off. The Discussion and ${counts[cleanup.length] ?? cleanup.length} cleanup PR drafts are ready for review. Nothing has been posted.`
     : 'Enrollment is off. The Discussion draft is ready for review.'
   $('#view-drafts').hidden = !draft
+  $('#view-drafts').textContent = 'Review drafts'
+}
+
+function liveStatus(run, total, merged) {
+  const flags = run.flags.filter(flag => ['created', 'in_code'].includes(flag.state)).length
+  const passed = run.verification.filter(check => check.status === 'pass').length
+  const reviewing = run.review.some(item => item.shipped && !item.verdict)
+  const {monitor, rollout} = run
+  return {
+    build: !run.proposed ? (run.activity?.state === 'planning' ? 'Planning' : 'Needs a plan')
+      : !run.approved ? 'Plan needs approval' : run.built ? 'PRs and flags ready'
+      : !run.merged ? `${merged} of ${total} merged` : `${flags} of ${run.flags.length} flags ready`,
+    verify: run.verified ? 'Checks passed' : !run.built ? 'After build' : reviewing ? 'Needs your review'
+      : run.verification.length ? `${passed} of ${run.verification.length} checks passed` : 'Checking',
+    launch: run.launched ? (run.stopped ? 'Stopped' : `${rollout.percent}% enrolled`)
+      : run.verified ? 'Set in your flag tool' : 'After verification',
+    monitor: !monitor ? 'After launch' : run.stopped ? 'Stopped' : monitor.ready ? 'Rule met'
+      : monitor.maxDays ? `Day ${monitor.day} of ${monitor.maxDays}` : 'Watching',
+    conclude: run.decision ? `Chose to ${run.decision.choice}` : run.conclusion ? 'Needs your decision'
+      : monitor?.ready ? 'Writing' : 'After monitoring',
+  }
+}
+
+// Launch is the owner's: they set the rollout in the flag tool and Copilot confirms it.
+function liveMonitoring(run, draft) {
+  const {rollout, monitor, conclusion, decision} = run
+  const audience = run.launch.audience ?? 'your audience'
+  $('#launch-copy').textContent = run.stopped ? 'The owner stopped the rollout at 0%. No one new is enrolled.'
+    : run.launched ? `Copilot confirmed ${rollout.percent}% of ${rollout.audience ?? audience}. To widen it, set the new percentage in your flag tool and Copilot confirms it.`
+    : run.verified ? `Start with ${run.launch.percent}% of ${audience}. Set this in your flag tool. Copilot confirms once it sees it.`
+    : 'Launch opens after Verify passes. No one is enrolled.'
+  const links = run.verified && !run.launched ? run.flags.filter(flag => flag.url) : []
+  const list = $('#launch-flags')
+  list.hidden = !links.length
+  list.replaceChildren(...links.map(flag => {
+    const item = document.createElement('li')
+    const anchor = element('a', '', '')
+    anchor.href = flag.url
+    anchor.target = '_blank'
+    anchor.rel = 'noopener noreferrer'
+    anchor.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><use href="#chain"/></svg>'
+    anchor.append(element('span', '', flag.name))
+    anchor.insertAdjacentHTML('beforeend', '<span class="sr">, opens in a new tab</span><svg class="away" viewBox="0 0 12 12" aria-hidden="true"><use href="#away"/></svg>')
+    item.append(anchor)
+    return item
+  }))
+  let copy = 'Copilot reads results from your telemetry after launch.'
+  let note = ''
+  if (monitor) {
+    const progress = progressText(monitor)
+    copy = !monitor.checkedAt ? `Waiting on Copilot’s first results check. ${progress}.`
+      : monitor.breach.length && !run.stopped
+        ? `Guardrail breached: ${monitor.breach.join(', ')}. Copilot recommends holding the rollout; that’s your call in your flag tool.`
+      : monitor.ready ? `${reasons[monitor.reason]} ${progress}.`
+      : `${progress}. Too early to call.`
+    note = monitor.stale ? 'No update in a day. Ask in chat.' : monitor.checkedAt ? `Last checked ${since(monitor.checkedAt)}` : ''
+  }
+  $('#monitor-copy').textContent = copy
+  $('#monitor-note').textContent = note
+  $('#monitor-note').hidden = !note
+  $('#view-results').hidden = !monitor?.checkedAt
+  $('#conclude-copy').textContent = decision
+    ? `You chose to ${decision.choice}. Copilot proposes the cleanup PRs in chat. Publishing the Discussion is yours.`
+    : conclusion ? `Copilot recommends: ${conclusion.recommendation}. ${conclusion.summary}`
+    : monitor?.ready ? 'Copilot is writing its recommendation and the Discussion draft.'
+    : 'Copilot recommends an outcome once the stopping rule is met. You decide.'
+  $('#view-drafts').hidden = !draft
+  $('#view-drafts').textContent = 'Review the Discussion draft'
 }
 
 export function showPlan(state, previous) {
@@ -251,14 +414,7 @@ export function showPlan(state, previous) {
   const deployed = run.changes.filter(change => change.status === 'deployed').length
   const merged = run.changes.filter(change => ['merged', 'deployed'].includes(change.status)).length
   const health = (expanded ?? pilot)?.healthy
-  const status = live ? {
-    build: !run.proposed ? (run.activity?.state === 'planning' ? 'Planning' : 'Needs a plan')
-      : !run.approved ? 'Plan needs approval' : run.merged ? `${plural(total, 'PR')} merged` : `${merged} of ${total} merged`,
-    verify: run.verified ? 'Checks passed' : run.merged ? 'Checking' : 'After merge',
-    launch: run.verified ? run.locked : 'After verification',
-    monitor: 'After launch',
-    conclude: 'After monitoring',
-  } : {
+  const status = live ? liveStatus(run, total, merged) : {
     build: !run.approved ? 'Plan needs approval' : run.merged ? `${total} PRs merged` : `${merged} of ${total} merged`,
     verify: run.ready ? `${rehearsal.checks.length} checks passed`
       : run.merged ? `${deployed} of ${total} deployed` : 'After merge',
@@ -277,10 +433,9 @@ export function showPlan(state, previous) {
     const selected = index === current
     const locked = index > current
     const missing = pilot && !run.ready && (id === 'build' || id === 'verify')
-    const blocked = selected && (run.issue || (id === 'monitor' && !health))
-    // A verified live build stops at Launch: it stays open to explain why, behind a padlock.
-    const gated = live && ['launch', 'monitor', 'conclude'].includes(id)
-    const mark = blocked || missing ? 'blocked' : locked || gated ? 'locked' : selected && !done ? 'now' : 'done'
+    const blocked = selected && (run.issue || (!live && id === 'monitor' && !health))
+    const finished = live ? Boolean(run.decision) : done
+    const mark = blocked || missing ? 'blocked' : locked ? 'locked' : selected && !finished ? 'now' : 'done'
     button.dataset.mark = mark
     // Unlocked steps sit in a carbon ring; a locked step keeps its padlock.
     button.querySelector('.glyph use').setAttribute('href', mark === 'locked' ? '#step-locked' : `#mark-${mark}`)

@@ -1,5 +1,7 @@
 import {CanvasError, createCanvas, joinSession} from '@microsoft/copilot-sdk/extension'
 import {readFileSync} from 'node:fs'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
 import {LabError, openLab} from './lab.mjs'
 import {ghView} from './live.mjs'
 import manifest from './manifest.json' with {type: 'json'}
@@ -10,13 +12,29 @@ const experiments = new Map()
 // Only the owning host can register skill directories. Share the guide on demand.
 const skill = readFileSync(new URL('./skills/chemist/SKILL.md', import.meta.url), 'utf8')
 
+// An org's paved path for flags, telemetry, assignment and results, kept outside
+// this repo. Read on every call so edits apply without a reload.
+function orgGuide() {
+  try {
+    return readFileSync(join(process.env.COPILOT_HOME || join(homedir(), '.copilot'), 'chemist', 'paved-path.md'), 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+    throw error
+  }
+}
+
 const handlers = {
-  get_state: lab => ({skill, ...lab.read()}),
+  get_state: lab => ({skill, orgGuide: orgGuide(), ...lab.read()}),
   edit_brief: (lab, {revision, ...patch}) => lab.apply({revision, action: 'edit', patch}, 'Chat'),
   add_asset: (lab, input) => lab.addAsset(input),
   set_activity: (lab, input) => lab.setActivity(input),
   propose_plan: (lab, input) => lab.proposePlan(input),
   update_pr: (lab, input) => lab.updatePr(input),
+  update_flag: (lab, input) => lab.updateFlag(input),
+  report_check: (lab, input) => lab.reportCheck(input),
+  record_rollout: (lab, input) => lab.recordRollout(input),
+  record_results: (lab, input) => lab.recordResults(input),
+  conclude: (lab, input) => lab.conclude(input),
   decide: (lab, input) => lab.decide(input),
   inspect_participant: (lab, {number}) => lab.participant(number),
 }

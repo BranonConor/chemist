@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {assetName, ghView, liveProgress, prStatus, pullRequestUrl, sniffImage} from './live.mjs'
+import {assetName, ghView, interval, liveProgress, monitorOf, prStatus, pullRequestUrl, sniffImage} from './live.mjs'
 
 const run = (status, conclusion) => ({__typename: 'CheckRun', status, conclusion})
 const context = state => ({__typename: 'StatusContext', state})
@@ -81,9 +81,51 @@ test('Build waits on every PR merging, Verify on green checks, and quiet agents 
   const verifying = liveProgress({plan, live: {prs: merged, approved}})
   assert.equal(verifying.stage, 'verify')
   assert.deepEqual(verifying.facts.map(item => item.detail), ['Merged · checks passed', 'Merged · checks still running'])
-  const done = liveProgress({plan, live: {prs: merged.map(pr => ({...pr, github: {...pr.github, checks: 'none'}})), approved}})
-  assert.equal(done.stage, 'launch')
-  assert.equal(done.verified, true)
-  assert.equal(done.locked, 'Needs a feature flag connection')
-  assert.equal(done.deployed, false)
+  const green = {
+    plan: {...plan, variants: [{id: 'A'}, {id: 'B'}]},
+    live: {prs: merged.map(pr => ({...pr, github: {...pr.github, checks: 'none'}})), approved,
+      flags: [{id: 'enrollment', name: 'footer_experiment', purpose: 'enrollment', state: 'planned'}]},
+  }
+  assert.deepEqual([liveProgress(green).merged, liveProgress(green).stage], [true, 'build'])
+  green.live.flags[0].state = 'created'
+  assert.equal(liveProgress(green).stage, 'verify')
+  green.live.checks = [{id: 'exposure', label: 'Exposure fires once', status: 'pass'}]
+  green.live.shipped = {B: {image: 'b-shipped-12345678.png'}}
+  assert.deepEqual(liveProgress(green).review, [{variant: 'B', shipped: true, verdict: null, note: null}])
+  assert.equal(liveProgress(green).stage, 'verify')
+  green.live.parity = {B: {verdict: 'right'}}
+  const done = liveProgress(green)
+  assert.deepEqual([done.stage, done.verified, done.launched, done.deployed], ['launch', true, false, false])
+  assert.equal(done.launch.percent, 3)
+})
+
+test('the 95% interval compares each variant with A in percentage points', () => {
+  assert.equal(interval({participants: 0, conversions: 0}, {participants: 10, conversions: 1}), null)
+  const {diff, low, high} = interval({participants: 1000, conversions: 100}, {participants: 1000, conversions: 130})
+  assert.equal(diff.toFixed(2), '3.00')
+  assert.equal(low.toFixed(2), '0.21')
+  assert.equal(high.toFixed(2), '5.79')
+})
+
+test('Monitor ends when the stopping rule is met, the maximum days pass or the owner stops, never on a peek', () => {
+  const rule = {minPerGroup: 900, maxDays: 14, minDays: 7, guardrails: []}
+  const launchedAt = '2025-01-01T00:00:00Z'
+  const at = days => Date.parse(launchedAt) + days * 86_400_000
+  const variants = ['A', 'B', 'C']
+  const results = (n, guardrails = []) => ({
+    at: new Date(at(4.5)).toISOString(), guardrails,
+    groups: [{variant: 'A', participants: n, conversions: 40}, {variant: 'B', participants: n + 5, conversions: 60}, {variant: 'C', participants: n + 9, conversions: 41}],
+  })
+  const early = monitorOf({rule, results: results(412), launchedAt, variants}, at(4.5))
+  assert.deepEqual([early.ready, early.reason, early.smallest, early.minPerGroup, early.day, early.maxDays], [false, null, 412, 900, 5, 14])
+  assert.equal(early.groups[0].interval, null)
+  assert.ok(early.groups[1].interval.diff > 0)
+  assert.deepEqual(monitorOf({rule, results: results(950), launchedAt, variants}, at(6)).ready, false)
+  assert.deepEqual(monitorOf({rule, results: results(950), launchedAt, variants}, at(7)).reason, 'met')
+  const max = monitorOf({rule, results: results(100), launchedAt, variants}, at(20))
+  assert.deepEqual([max.reason, max.day], ['max', 14])
+  assert.equal(monitorOf({rule, results: results(100), launchedAt, stopped: true, variants}, at(2)).reason, 'stopped')
+  const quiet = monitorOf({rule, results: results(100, [{metric: 'Error rate', value: '2%', ok: false}]), launchedAt, variants}, at(4.5) + 26 * 3_600_000)
+  assert.deepEqual([quiet.stale, quiet.breach, quiet.ready], [true, ['Error rate'], false])
+  assert.equal(monitorOf({rule, launchedAt: null, variants}), null)
 })

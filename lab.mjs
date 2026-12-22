@@ -3,8 +3,8 @@ import {basename, isAbsolute, join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 import {assign, simulate} from './engine.mjs'
 import {
-  activities, agentStatuses, assetName, connectGitHub, handoff, liveProgress, locked, maxAsset, pollMs, prompt,
-  prStatus, pullRequestUrl, sizes, sniffImage,
+  activities, agentStatuses, assetName, checkStatuses, connectGitHub, flagStates, handoff, liveProgress, maxAsset,
+  notice, parts, pollMs, prompt, prStatus, pullRequestUrl, recommendations, sizes, sniffImage,
 } from './live.mjs'
 import {arms, briefFields, build, footer, opening, prepareNext, progress} from './preparation.mjs'
 
@@ -16,6 +16,9 @@ export const limits = {
   title: 64, hypothesis: 180, goal: 160, audience: 40, surface: 80,
   name: 32, description: 140, url: 300, button: 40, hint: 68, linkLabel: 60, links: 8,
   prId: 32, prTitle: 100, summary: 200, alternative: 160, note: 140, prs: 8,
+  flags: 6, flagName: 80, purpose: 40, checks: 12, checkLabel: 80, evidence: 280, guardrails: 6, metric: 60,
+  guardrailLimit: 60, minPerGroup: 10_000_000, maxDays: 90, rollouts: 20, results: 8, source: 140,
+  conclusion: 400, discussion: 20_000, participants: 1_000_000_000,
 }
 // Local screenshots live in assets/<experiment>/ next to the saved run. Only
 // bare raster file names are allowed so a path can never leave that folder.
@@ -65,11 +68,24 @@ export const steps = {
   expand: {label: 'Expand to 30%', prompt: 'expand the pilot to 30%'},
   stop: {label: 'Stop & draft', prompt: 'stop the experiment and prepare the drafts'},
   repeat: {label: 'New round', prompt: 'start a fresh round with the same brief'},
+  // Live only: the person's call once Copilot has written its conclusion.
+  'ship-B': {label: 'Ship B', prompt: 'ship B and plan the cleanup'},
+  'ship-C': {label: 'Ship C', prompt: 'ship C and plan the cleanup'},
+  keep: {label: 'Keep A', prompt: 'keep A and plan the cleanup'},
+  iterate: {label: 'Iterate', prompt: 'iterate on this experiment and plan the cleanup'},
 }
+const outcomes = {'ship-B': 'ship B', 'ship-C': 'ship C', keep: 'keep A', iterate: 'iterate'}
 
 function available(state, run) {
   if (!state.plan) return []
-  if (run.mode === 'live') return run.proposed && !run.approved ? ['build'] : []
+  if (run.mode === 'live') {
+    if (run.proposed && !run.approved) return ['build']
+    if (run.stage !== 'conclude' || !run.conclusion || run.decision) return []
+    const has = id => state.plan.variants.some(variant => variant.id === id)
+    const choices = Object.keys(outcomes).filter(action => action !== 'ship-C' || has('C'))
+    const recommended = choices.find(action => outcomes[action] === run.conclusion.recommendation)
+    return recommended ? [recommended, ...choices.filter(action => action !== recommended)] : choices
+  }
   if (state.phase === 'stopped') return ['repeat']
   if (state.phase === 'draft') {
     if (run.automatic) return []
@@ -88,7 +104,7 @@ function options(state, run) {
   return available(state, run).map(action => {
     let label = steps[action].label
     let prompt = `Chemist, ${steps[action].prompt}.`
-    if (run.mode === 'live') prompt = 'Chemist, I approve the build plan. Build the PRs in order and report progress.'
+    if (run.mode === 'live' && action === 'build') prompt = 'Chemist, I approve the build plan. Create the flags off, build the PRs in order and report progress.'
     else if (action === 'build' && run.issue) label = 'Approve and rebuild'
     if (action === 'hold') label = `Hold at ${enrollment(state)}%`
     return {action, label, prompt}
@@ -349,13 +365,25 @@ function cleanup({plan, round}) {
 }
 
 function advance(state, action, run) {
-  if (run.mode === 'live' && action !== 'build') throw new LabError(`${locked}.`, 'wrong_step')
+  if (run.mode === 'live' && ['start', 'hold', 'expand', 'stop', 'repeat'].includes(action)) {
+    throw new LabError('A live experiment enrolls people through your flag tool. The owner sets the percentage there, ' +
+      'and Copilot confirms it with record_rollout.', 'wrong_step')
+  }
+  if (run.mode !== 'live' && Object.hasOwn(outcomes, action)) {
+    throw new LabError('The findings demo ends with Stop & draft.', 'wrong_step')
+  }
   if (!available(state, run).includes(action)) {
     throw new LabError('That step is not available. Check the current decision first.', 'wrong_step')
   }
   if (run.mode === 'live') {
-    const approved = {revision: state.revision + 1, at: new Date().toISOString()}
-    return [{live: {...liveOf(state), approved, delivered: null, activity: null}}, 'Approved the build plan']
+    const at = new Date().toISOString()
+    const revision = state.revision + 1
+    if (action === 'build') {
+      return [{live: {...liveOf(state), approved: {revision, at}, delivered: null, activity: null}}, 'Approved the build plan']
+    }
+    const choice = outcomes[action]
+    const message = {kind: 'choice', choice, revision, delivered: false}
+    return [{live: {...liveOf(state), decision: {choice, at, revision}, message}}, `Chose to ${choice}`]
   }
   switch (action) {
     case 'build': {
@@ -393,12 +421,70 @@ function revise(state, patch, live = false) {
   return [{plan}, label]
 }
 
+// Round 9 saves have only prs, approved, delivered and activity. The rest is filled
+// in memory, never written back on read.
 function liveOf(state) {
-  return state.live ?? {prs: [], approved: null, delivered: null, activity: null}
+  return {
+    prs: [], approved: null, delivered: null, activity: null, flags: [], stoppingRule: null, checks: [], parity: {},
+    shipped: {}, rollouts: [], results: null, conclusion: null, decision: null, message: null, ...state.live,
+  }
 }
 
-const prKeys = ['id', 'title', 'variant', 'summary', 'size', 'smallerAlternative']
+const prKeys = ['id', 'title', 'variant', 'summary', 'size', 'smallerAlternative', 'includes']
 const prId = /^[A-Za-z0-9][\w-]{0,31}$/
+
+function record(value, keys, what) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) {
+    throw new LabError(what)
+  }
+  return value
+}
+
+function whole(value, what, min, max) {
+  if (!Number.isInteger(value) || value < min || value > max) throw new LabError(`Set ${what} to a whole number from ${min} to ${max}.`)
+  return value
+}
+
+function validateFlags(flags) {
+  if (!Array.isArray(flags) || !flags.length || flags.length > limits.flags) {
+    throw new LabError(`List 1 to ${limits.flags} feature flags the build creates, starting with enrollment.`)
+  }
+  const seen = new Set()
+  return flags.map((flag, index) => {
+    const which = `flag ${index + 1}`
+    record(flag, ['id', 'name', 'purpose'], `Give ${which} an id, its name in your flag tool and a purpose.`)
+    if (typeof flag.id !== 'string' || !prId.test(flag.id)) throw new LabError(`Give ${which} a short id of letters, numbers, - or _.`)
+    if (seen.has(flag.id)) throw new LabError('Give each flag a different id.')
+    seen.add(flag.id)
+    return {id: flag.id, name: line(flag.name, `${which}’s name`, limits.flagName), purpose: line(flag.purpose, `${which}’s purpose`, limits.purpose)}
+  })
+}
+
+// Decided with the plan, before anyone is enrolled, so no one stops on a peek.
+function validateRule(rule) {
+  record(rule, ['minPerGroup', 'maxDays', 'minDays', 'guardrails'],
+    'Give the stopping rule minPerGroup, maxDays, an optional minDays and guardrails.')
+  const minPerGroup = whole(rule.minPerGroup, 'people per group', 1, limits.minPerGroup)
+  const maxDays = whole(rule.maxDays, 'the maximum days', 1, limits.maxDays)
+  const minDays = rule.minDays === undefined ? Math.min(7, maxDays) : whole(rule.minDays, 'the minimum days', 1, maxDays)
+  const guardrails = rule.guardrails ?? []
+  if (!Array.isArray(guardrails) || guardrails.length > limits.guardrails) throw new LabError(`List up to ${limits.guardrails} guardrails.`)
+  return {
+    minPerGroup, maxDays, minDays,
+    guardrails: guardrails.map((item, index) => {
+      record(item, ['metric', 'limit'], `Give guardrail ${index + 1} a metric and a limit.`)
+      return {metric: line(item.metric, `guardrail ${index + 1}’s metric`, limits.metric),
+        limit: line(item.limit, `guardrail ${index + 1}’s limit`, limits.guardrailLimit)}
+    }),
+  }
+}
+
+function moment(value, what) {
+  const time = typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) ? Date.parse(value) : NaN
+  if (Number.isNaN(time)) throw new LabError(`Give ${what} as an ISO date and time.`)
+  if (time > Date.now() + 5 * 60_000) throw new LabError(`${what[0].toUpperCase()}${what.slice(1)} can’t be in the future.`)
+  return new Date(time).toISOString()
+}
 
 function validatePrs(prs, plan) {
   if (!Array.isArray(prs) || !prs.length || prs.length > limits.prs) throw new LabError(`Propose 1 to ${limits.prs} PRs.`)
@@ -423,6 +509,13 @@ function validatePrs(prs, plan) {
     result.size = pr.size
     if (pr.size === 'Large') {
       result.smallerAlternative = line(pr.smallerAlternative, `a smaller alternative for ${which}`, limits.alternative)
+    }
+    if (pr.includes !== undefined) {
+      if (!Array.isArray(pr.includes) || !pr.includes.length || pr.includes.some(part => !parts.includes(part)) ||
+          new Set(pr.includes).size !== pr.includes.length) {
+        throw new LabError(`List what ${which} includes: any of ui, telemetry and flag, once each.`)
+      }
+      result.includes = parts.filter(part => pr.includes.includes(part))
     }
     return result
   })
@@ -559,13 +652,11 @@ export function openLab(workspace, id) {
     const {release, live: _, ...document} = state
     if (live) {
       run = runOf(state)
-      const {approved, delivered} = liveOf(state)
-      const waiting = approved && delivered !== approved.revision && !sending
+      const current = liveOf(state)
       return {
-        ...document, mode: 'live', pulse, github,
-        run: {...run, handoff: waiting ? {prompt: handoff, problem: undelivered} : null},
-        percent: 0, choices: options(state, run), designs: designs(), previousRehearsal: null, comparison: null,
-        draft: null, cleanup: [],
+        ...document, mode: 'live', pulse, github, run: {...run, handoff: sending ? null : pending(current)},
+        percent: run.rollout?.percent ?? 0, choices: options(state, run), designs: designs(), previousRehearsal: null,
+        comparison: null, draft: current.conclusion?.discussionDraft ?? null, cleanup: [],
       }
     }
     const result = state.expanded ?? state.pilot
@@ -592,11 +683,29 @@ export function openLab(workspace, id) {
         else if (linked.some(item => item.linked)) stage = 'building'
       } else if (!run.issue && change?.status === 'deployed') stage = 'flag'
       else if (!run.issue && ['review', 'checks', 'failed', 'merged'].includes(change?.status)) stage = 'preview'
+      const shipped = live ? liveOf(state).shipped[variant.id] : null
       return {
         id: variant.id, name: variant.name, description: variant.description, image: variant.image ?? null,
         links: variant.links ?? [], pr: variant.pr ?? null, preview: variant.preview ?? null, stage,
+        shipped: shipped?.image ?? null, production: shipped?.url ?? null,
+        review: run.review?.find(item => item.variant === variant.id) ?? null,
       }
     })
+  }
+
+  // What the person can paste in chat when Copilot hasn't heard about their
+  // approval or their last decision in the canvas.
+  function pending(current) {
+    const {approved, delivered, message} = current
+    if (approved && delivered !== approved.revision) return {kind: 'approval', prompt: handoff, problem: undelivered}
+    if (!message || message.delivered) return null
+    if (message.kind === 'changes' && current.parity[message.variant]?.verdict !== 'changes') return null
+    return {kind: message.kind, prompt: notice(message, state.plan).handoff, problem: undelivered}
+  }
+
+  // Marks the canvas's last message as heard once Copilot reports back.
+  function heard(current) {
+    return current.message && !current.message.delivered ? {...current, message: {...current.message, delivered: true}} : current
   }
 
   function requireCurrent(revision) {
@@ -675,64 +784,131 @@ export function openLab(workspace, id) {
     if (!live) throw new LabError('The findings demo simulates its build. Open a live experiment to report real work.', 'wrong_step')
   }
 
-  function apply({revision, action, patch}, source) {
-    requireCurrent(revision)
-    savedState()
-    const step = action === 'edit' ? revise(state, patch, live) : advance(state, action, run)
-    const approving = live && action === 'build'
-    // The agent approving in chat already knows; anything else tells it once.
-    if (approving && source === 'Chat') step[0].live.delivered = step[0].live.approved.revision
-    const notify = approving && source !== 'Chat'
+  function requireApproved(current) {
+    if (!current.approved) throw new LabError('Wait for the person to approve the build plan.', 'not_approved')
+  }
+
+  // Saves a person's decision and tells the agent once, unless it came from chat.
+  function decided(step, source, kind) {
+    const notify = source !== 'Chat'
     if (notify) {
       sending = Boolean(sender)
       undelivered = null
     }
     const current = commit(step, source)
-    if (notify && sender) deliver(liveOf(state).approved.revision)
+    if (notify && sender) deliver(kind, state.revision)
     return current
   }
 
-  async function deliver(revision) {
+  function apply({revision, action, patch}, source) {
+    requireCurrent(revision)
+    savedState()
+    // Monitoring moves with the clock, so read the stage as of now.
+    if (live) run = runOf(state)
+    const step = action === 'edit' ? revise(state, patch, live) : advance(state, action, run)
+    if (!live || action === 'edit') return commit(step, source)
+    // The agent recording a decision in chat already knows about it.
+    if (source === 'Chat') {
+      if (action === 'build') step[0].live.delivered = step[0].live.approved.revision
+      else step[0].live.message.delivered = true
+    }
+    return decided(step, source, action === 'build' ? 'approval' : 'message')
+  }
+
+  async function deliver(kind, revision) {
     try {
-      await sender(prompt(state.plan.title, revision))
-      sending = false
       const current = liveOf(state)
-      if (current.approved?.revision !== revision || current.delivered === revision) return touch()
+      await sender(kind === 'approval' ? prompt(state.plan.title, revision) : notice(current.message, state.plan).prompt)
+      sending = false
+      const latest = liveOf(state)
+      const waiting = kind === 'approval'
+        ? latest.approved?.revision === revision && latest.delivered !== revision
+        : latest.message?.revision === revision && !latest.message.delivered
+      if (!waiting) return touch()
       try {
         savedState()
       } catch (error) {
         console.error('Chemist could not record the message to Copilot:', error.message)
         return touch()
       }
-      persist({...state, live: {...current, delivered: revision}})
+      persist({...state, live: kind === 'approval' ? {...latest, delivered: revision} : heard(latest)})
     } catch (error) {
       sending = false
       console.error('Chemist could not message Copilot:', error.message)
-      undelivered = 'Chemist couldn’t message Copilot. Tell it to start in chat.'
+      undelivered = 'Chemist couldn’t message Copilot. Tell it in chat.'
       touch()
     }
   }
 
-  function addAsset({revision, variant, path, label}) {
+  // Visual parity is the person's call, made in the canvas after Copilot captures
+  // each experimental design in production with only the owner enrolled.
+  function review({revision, variant, verdict, note}) {
+    requireLive()
     requireCurrent(revision)
     savedState()
+    if (run.stage !== 'verify') throw new LabError('Review the shipped designs during Verify.', 'wrong_step')
+    if (!['B', 'C'].includes(variant) || !state.plan.variants.some(item => item.id === variant)) {
+      throw new LabError('Review an experimental design: B or C.')
+    }
+    if (!['right', 'changes'].includes(verdict)) throw new LabError('Choose Looks right or Needs changes.')
+    const current = liveOf(state)
+    if (!current.shipped[variant]?.image) throw new LabError(`Wait for Copilot to capture ${variant} in production.`, 'wrong_step')
+    const entry = {verdict, at: new Date().toISOString()}
+    if (verdict === 'changes') entry.note = line(note, 'what needs to change', limits.note)
+    else if (!blank(note)) throw new LabError('Only Needs changes takes a note.')
+    const previous = current.parity[variant]
+    if (previous?.verdict === verdict && previous.note === entry.note) return read()
+    const next = {...current, parity: {...current.parity, [variant]: entry}}
+    if (verdict === 'right') return commit([{live: next}, `${variant} looks right in production`], 'Canvas')
+    next.message = {kind: 'changes', variant, note: entry.note, revision: state.revision + 1, delivered: false}
+    return decided([{live: next}, `${variant} needs changes: ${entry.note}`], 'Canvas', 'message')
+  }
+
+  function store(name, data) {
+    mkdirSync(assetDirectory, {recursive: true})
+    const destination = join(assetDirectory, name)
+    const temp = `${destination}.${process.pid}.tmp`
+    writeFileSync(temp, data, {mode: 0o600})
+    renameSync(temp, destination)
+  }
+
+  // A reference is the design to build; a shipped capture is what production shows
+  // with only the owner enrolled, for the visual parity check in Verify.
+  function addAsset({revision, variant, path, label, kind = 'reference', url}) {
+    requireCurrent(revision)
+    savedState()
+    if (!['reference', 'shipped'].includes(kind)) throw new LabError('Set kind to reference or shipped.')
+    if (kind === 'shipped') requireLive()
     if (!state.plan) throw new LabError('Draft the brief with edit_brief before adding images.')
     const target = state.plan.variants.find(item => item.id === variant)
     if (!target) throw new LabError(`Add ${variant} to the brief before giving it an image.`)
+    if (kind === 'reference' && !blank(url)) throw new LabError('Only a shipped capture takes a production link.')
+    const current = liveOf(state)
+    if (kind === 'shipped') requireApproved(current)
+    const production = blank(url) ? null : link(url, 'the production link')
     if (typeof path !== 'string' || !isAbsolute(path)) throw new LabError('Give the image as an absolute file path.')
     const name = blank(label) ? basename(path) : line(label, 'the image label', limits.linkLabel)
     const data = readImage(path)
     const type = sniffImage(data)
     if (!type) throw new LabError('Use a PNG, JPEG, GIF or WebP image. Chemist doesn’t store other files.')
-    const stored = assetName(variant, name, type, data)
-    if (target.image === stored) return read()
-    const step = revise(state, {variants: [{id: variant, image: stored}]}, live)
-    mkdirSync(assetDirectory, {recursive: true})
-    const destination = join(assetDirectory, stored)
-    const temp = `${destination}.${process.pid}.tmp`
-    writeFileSync(temp, data, {mode: 0o600})
-    renameSync(temp, destination)
-    return commit([step[0], `Added an image for ${variant}`], 'Chat')
+    if (kind === 'reference') {
+      const stored = assetName(variant, name, type, data)
+      if (target.image === stored) return read()
+      const step = revise(state, {variants: [{id: variant, image: stored}]}, live)
+      store(stored, data)
+      return commit([step[0], `Added an image for ${variant}`], 'Chat')
+    }
+    const stored = assetName(variant, `shipped ${name}`, type, data)
+    const capture = {image: stored, at: new Date().toISOString()}
+    if (production) capture.url = production
+    const previous = current.shipped[variant]
+    if (previous?.image === stored && (previous.url ?? null) === production) return read()
+    // A new capture needs a new look, so any earlier verdict on it is cleared.
+    const {[variant]: _, ...parity} = current.parity
+    let next = {...current, shipped: {...current.shipped, [variant]: capture}, parity}
+    if (current.message?.kind === 'changes' && current.message.variant === variant) next = heard(next)
+    store(stored, data)
+    return commit([{live: next}, `Captured ${variant} in production`], 'Chat')
   }
 
   function setActivity({state: kind, prId: id, note}) {
@@ -751,30 +927,44 @@ export function openLab(workspace, id) {
     const text = blank(note) ? null : line(note, 'the note', limits.note)
     const activity = kind === 'idle' ? null
       : {state: kind, prId: kind === 'building' ? id : null, note: text, at: new Date().toISOString()}
-    const next = {...current, activity}
+    const next = {...heard(current), activity}
     if (kind === 'building') next.delivered = current.approved.revision
     return persist({...state, live: next})
   }
 
-  function proposePlan({revision, prs}) {
+  function proposePlan({revision, prs, flags, stoppingRule}) {
     requireLive()
     requireCurrent(revision)
     savedState()
     if (!state.plan) throw new LabError('Draft the brief with edit_brief before proposing a build plan.')
+    if (run.launched) throw new LabError('The experiment is running. Plan cleanup PRs in chat instead.', 'wrong_step')
     const proposed = validatePrs(prs, state.plan)
+    const planned = validateFlags(flags)
+    const rule = validateRule(stoppingRule)
     const current = liveOf(state)
     const definition = list => list.map(pr => Object.fromEntries(Object.entries(pr).filter(([key]) => prKeys.includes(key))))
-    if (current.prs.length && isDeepStrictEqual(definition(current.prs), proposed)) {
+    const flagDefinition = list => list.map(({id, name, purpose}) => ({id, name, purpose}))
+    if (current.prs.length && isDeepStrictEqual(definition(current.prs), proposed) &&
+        isDeepStrictEqual(flagDefinition(current.flags), planned) && isDeepStrictEqual(current.stoppingRule, rule)) {
       throw new LabError('This build plan is unchanged.')
     }
-    // A PR that keeps its id keeps its link, so a revised plan doesn't lose real PRs.
+    // A PR or flag that keeps its id keeps its link, so a revised plan doesn't lose real work.
     const kept = proposed.map(pr => {
       const old = current.prs.find(item => item.id === pr.id)
       return old?.url ? {...pr, url: old.url, number: old.number, ...(old.github ? {github: old.github} : {})} : pr
     })
+    const keptFlags = planned.map(flag => {
+      const {id: _, name: __, purpose: ___, ...progress} = current.flags.find(item => item.id === flag.id) ?? {state: 'planned'}
+      return {...flag, ...progress}
+    })
     const count = kept.length
     const label = current.prs.length ? 'Copilot revised the build plan' : `Copilot proposed ${count} PR${count === 1 ? '' : 's'}`
-    return commit([{live: {prs: kept, approved: null, delivered: null, activity: null}}, label], 'Chat')
+    // New code needs new checks and a fresh look in production.
+    const next = {
+      ...heard(current), prs: kept, flags: keptFlags, stoppingRule: rule, approved: null, delivered: null, activity: null,
+      checks: [], parity: {}, shipped: {},
+    }
+    return commit([{live: next}, label], 'Chat')
   }
 
   const statusNames = {
@@ -821,6 +1011,150 @@ export function openLab(workspace, id) {
     const result = commit([{live: next}, label], 'Chat')
     if (pr.url) refresh()
     return result
+  }
+
+  const flagNames = {planned: 'Planned', created: 'Created, off', in_code: 'In code', error: 'Needs attention'}
+
+  // The agent creates each flag off at 0% in your flag tool and links it here.
+  // Only the owner ever sets a rollout percentage.
+  function updateFlag({revision, flagId, name, url, state: status, note}) {
+    requireLive()
+    if (revision !== undefined) requireCurrent(revision)
+    savedState()
+    const current = liveOf(state)
+    requireApproved(current)
+    if (run.launched) throw new LabError('The experiment is running. Flags change in your flag tool now.', 'wrong_step')
+    const index = current.flags.findIndex(flag => flag.id === flagId)
+    if (index < 0) throw new LabError('Use a flag id from the approved build plan.')
+    if (!flagStates.includes(status)) throw new LabError('Set the flag state to planned, created, in_code or error.')
+    const flag = {...current.flags[index], state: status}
+    if (!blank(name)) flag.name = line(name, 'the flag name', limits.flagName)
+    if (!blank(url)) flag.url = link(url, 'the flag link')
+    if (note !== undefined) {
+      if (blank(note)) delete flag.note
+      else flag.note = line(note, 'the note', limits.note)
+    }
+    const next = {...current, flags: current.flags.with(index, flag), delivered: current.approved.revision}
+    if (isDeepStrictEqual(next, current)) return read()
+    const before = current.flags[index]
+    const label = before.state !== flag.state || before.name !== flag.name ? `Flag ${flag.name}: ${flagNames[flag.state]}` : null
+    return label ? commit([{live: next}, label], 'Chat') : persist({...state, live: next})
+  }
+
+  // Verify's second pass: the agent's checks of flags and telemetry, each with evidence.
+  function reportCheck({revision, id, label, status, evidence, url}) {
+    requireLive()
+    if (revision !== undefined) requireCurrent(revision)
+    savedState()
+    const current = liveOf(state)
+    requireApproved(current)
+    if (!run.merged) throw new LabError('Report checks once every PR has merged.', 'wrong_step')
+    if (run.launched) throw new LabError('The experiment is running. Report what you see with record_results.', 'wrong_step')
+    if (typeof id !== 'string' || !prId.test(id)) throw new LabError('Give the check a short id of letters, numbers, - or _.')
+    if (!checkStatuses.includes(status)) throw new LabError('Set the check to pending, pass or fail.')
+    const check = {id, label: line(label, 'the check label', limits.checkLabel), status}
+    if (!blank(evidence)) check.evidence = line(evidence, 'the evidence', limits.evidence)
+    if (!blank(url)) check.url = link(url, 'the evidence link')
+    const index = current.checks.findIndex(item => item.id === id)
+    if (index < 0 && current.checks.length >= limits.checks) throw new LabError(`Keep to ${limits.checks} checks.`)
+    const before = current.checks[index]
+    if (before && isDeepStrictEqual({...before, at: undefined}, {...check, at: undefined})) return read()
+    check.at = new Date().toISOString()
+    const checks = index < 0 ? [...current.checks, check] : current.checks.with(index, check)
+    const next = {...current, checks}
+    if (status === 'pending' || before?.status === status) return persist({...state, live: next})
+    return commit([{live: next}, `${status === 'pass' ? 'Passed' : 'Failed'}: ${check.label}`], 'Chat')
+  }
+
+  // The owner sets the rollout in the flag tool; the agent records what it reads there.
+  function recordRollout({revision, percent, audience, confirmedAt}) {
+    requireLive()
+    if (revision !== undefined) requireCurrent(revision)
+    savedState()
+    run = runOf(state)
+    if (!run.verified && !run.launched) throw new LabError('Finish Verify before anyone is enrolled.', 'wrong_step')
+    if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+      throw new LabError('Set the percentage the flag tool shows, from 0 to 100.')
+    }
+    if (!run.launched && percent === 0) throw new LabError('Nothing is enrolled yet. Record the rollout once the owner sets it above 0%.')
+    const current = liveOf(state)
+    if (current.rollouts.length >= limits.rollouts) throw new LabError(`Chemist keeps up to ${limits.rollouts} rollout changes.`)
+    const entry = {percent, confirmedAt: moment(confirmedAt, 'the confirmation time')}
+    const group = blank(audience) ? state.plan.audience ?? null : line(audience, 'the audience', limits.audience)
+    if (group) entry.audience = group
+    const last = current.rollouts.at(-1)
+    if (last && last.percent === entry.percent && last.audience === entry.audience) return read()
+    const label = percent === 0 ? 'Rollout stopped at 0%' : `Rollout confirmed at ${percent}%${group ? ` of ${group}` : ''}`
+    return commit([{live: {...current, rollouts: [...current.rollouts, entry], activity: null}}, label], 'Chat')
+  }
+
+  function recordResults({revision, at, groups, guardrails = [], srm, source}) {
+    requireLive()
+    if (revision !== undefined) requireCurrent(revision)
+    savedState()
+    run = runOf(state)
+    if (!run.launched) throw new LabError('Record results once a rollout above 0% is confirmed.', 'wrong_step')
+    if (run.decision) throw new LabError('The owner has decided. Results are final.', 'wrong_step')
+    const ids = state.plan.variants.map(variant => variant.id)
+    if (!Array.isArray(groups) || groups.length !== ids.length) throw new LabError(`Report one group for each of ${ids.join(', ')}.`)
+    const counted = ids.map(id => {
+      const group = groups.find(item => item?.variant === id)
+      if (!group) throw new LabError(`Report one group for each of ${ids.join(', ')}.`)
+      record(group, ['variant', 'participants', 'conversions'], `Give ${id} its participants and conversions.`)
+      const participants = whole(group.participants, `${id}’s participants`, 0, limits.participants)
+      const conversions = whole(group.conversions, `${id}’s conversions`, 0, participants)
+      return {variant: id, participants, conversions}
+    })
+    if (!Array.isArray(guardrails) || guardrails.length > limits.results) throw new LabError(`Report up to ${limits.results} guardrails.`)
+    const checked = guardrails.map((item, index) => {
+      record(item, ['metric', 'value', 'ok'], `Give guardrail ${index + 1} a metric, its value and ok.`)
+      if (typeof item.ok !== 'boolean') throw new LabError(`Set guardrail ${index + 1}’s ok to true or false.`)
+      const value = typeof item.value === 'number' && Number.isFinite(item.value) ? item.value
+        : line(item.value, `guardrail ${index + 1}’s value`, limits.guardrailLimit)
+      return {metric: line(item.metric, `guardrail ${index + 1}’s metric`, limits.metric), value, ok: item.ok}
+    })
+    const results = {at: moment(at, 'the check time'), groups: counted, guardrails: checked}
+    if (srm !== undefined) {
+      record(srm, ['ok', 'note'], 'Give the split check ok and an optional note.')
+      if (typeof srm.ok !== 'boolean') throw new LabError('Set the split check’s ok to true or false.')
+      results.srm = {ok: srm.ok}
+      if (!blank(srm.note)) results.srm.note = line(srm.note, 'the split note', limits.note)
+    }
+    if (!blank(source)) results.source = line(source, 'the source', limits.source)
+    const current = liveOf(state)
+    const {at: _, ...was} = current.results ?? {}
+    const {at: __, ...now} = results
+    const next = {...current, results, activity: null}
+    if (isDeepStrictEqual(was, now)) return persist({...state, live: next})
+    const breach = checked.filter(item => !item.ok).map(item => item.metric)
+    const total = counted.reduce((sum, group) => sum + group.participants, 0)
+    const label = breach.length ? `Guardrail breached: ${breach.join(', ')}` : `Results updated: ${total} people`
+    return commit([{live: next}, label], 'Chat')
+  }
+
+  // The agent recommends once the stopping rule is met; the person decides in the canvas.
+  function conclude({revision, recommendation, summary, discussionDraft}) {
+    requireLive()
+    requireCurrent(revision)
+    savedState()
+    run = runOf(state)
+    if (run.decision) throw new LabError('The owner has already decided.', 'wrong_step')
+    if (run.stage !== 'conclude') {
+      throw new LabError('Too early to call. Keep monitoring until the stopping rule is met or the owner stops the rollout.', 'wrong_step')
+    }
+    if (!recommendations.includes(recommendation)) throw new LabError('Recommend ship B, ship C, keep A or iterate.')
+    if (recommendation === 'ship C' && !state.plan.variants.some(variant => variant.id === 'C')) {
+      throw new LabError('This experiment has no C to ship.')
+    }
+    const text = line(summary, 'the summary', limits.conclusion)
+    if (typeof discussionDraft !== 'string' || !discussionDraft.trim() || discussionDraft.length > limits.discussion ||
+        /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(discussionDraft)) {
+      throw new LabError(`Write the Discussion draft in Markdown, up to ${limits.discussion} characters.`)
+    }
+    const conclusion = {recommendation, summary: text, discussionDraft: discussionDraft.trim(), at: new Date().toISOString()}
+    const current = liveOf(state)
+    const label = current.conclusion ? 'Copilot revised its conclusion' : `Copilot recommends: ${recommendation}`
+    return commit([{live: {...current, conclusion, activity: null}}, label], 'Chat')
   }
 
   function settled(pr) {
@@ -945,7 +1279,7 @@ export function openLab(workspace, id) {
       throw new LabError('Choose a participant number from 1 to 3000.')
     }
     if (!state.plan) throw new LabError('Describe the experiment in chat first.')
-    if (live) throw new LabError('Participant previews need a feature flag connection.', 'wrong_step')
+    if (live) throw new LabError('Participant previews are only in the findings demo. Check a real account in your flag tool.', 'wrong_step')
     const actor = `staff-${number}`
     const current = assign(actor, enrollment(state))
     const artifact = run.ready ? state.release.deployed : build(state.plan)
@@ -959,7 +1293,8 @@ export function openLab(workspace, id) {
   schedule()
   return {
     read, apply, decide, ask, participant, assetDirectory, live,
-    addAsset, setActivity, proposePlan, updatePr, refresh, watch,
+    addAsset, setActivity, proposePlan, updatePr, updateFlag, reportCheck, recordRollout, recordResults, conclude,
+    review, refresh, watch,
     // Tells the agent once when the person approves a live plan in the canvas.
     connect(send) {
       sender = typeof send === 'function' ? send : null

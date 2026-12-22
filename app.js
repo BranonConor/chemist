@@ -1,5 +1,5 @@
 import {setupAppearance} from './appearance.js'
-import {focusPlan, showAges, showPlan} from './run-plan.js'
+import {focusPlan, progressText, showAges, showPlan, since} from './run-plan.js'
 
 const $ = selector => document.querySelector(selector)
 const tabs = [...document.querySelectorAll('[role="tab"]')]
@@ -14,6 +14,10 @@ let saving = false
 let asking = false
 let editRevision
 let reportURL
+let jump = null
+let needs = null
+let healthKey
+const stageNames = {build: 'Build', verify: 'Verify', launch: 'Launch', monitor: 'Monitor', conclude: 'Conclude'}
 
 function element(tag, text) {
   const node = document.createElement(tag)
@@ -45,6 +49,10 @@ tabs.forEach((tab, index) => {
 setupAppearance(request)
 
 $('#view-results').onclick = () => showTab('results', true)
+$('#view-designs').onclick = () => {
+  showTab('designs', true)
+  cards.find(card => !card.querySelector('.parity')?.hidden)?.scrollIntoView({block: 'nearest'})
+}
 $('#view-drafts').onclick = () => {
   showTab('results')
   $('#draft').focus()
@@ -117,7 +125,74 @@ function cleanupDrafts(drafts) {
   })
 }
 
+// Points and signs read the same way in every row: "+1.2 pp", "−0.4 pp".
+function points(value) {
+  const rounded = Math.round(value * 10) / 10
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toFixed(1)} pp`
+}
+
+function percentOf(rate) {
+  return rate === null ? '—' : `${(100 * rate).toFixed(1)}%`
+}
+
+// Live results come from Copilot's checks against the team's telemetry. Chemist
+// shows the difference with its 95% interval and never names a winner before the
+// stopping rule is met.
+function liveResults() {
+  const {run} = state
+  const monitor = run.monitor
+  const shown = Boolean(monitor?.checkedAt)
+  $('#empty').hidden = shown
+  $('#comparison').hidden = !shown
+  $('#report').hidden = !state.draft
+  $('#copied').textContent = ''
+  if (reportURL) URL.revokeObjectURL(reportURL)
+  $('#empty-title').textContent = 'No results yet'
+  $('#empty-copy').textContent = run.launched
+    ? 'Copilot reads the first numbers from your telemetry, and they appear here.'
+    : 'Results appear here once the owner starts the rollout and Copilot reads the first numbers.'
+  $('#versus').textContent = 'vs. A (95% interval)'
+  $('#rates-note').textContent = 'Rates use people who saw the design. Differences are in percentage points (pp); ' +
+    'an interval that crosses 0 means there’s no clear difference yet.'
+  $('#health-grid').hidden = true
+  $('#health-title').textContent = 'Guardrails and split'
+  if (!shown) return
+  const {rollout} = run
+  const audience = rollout.audience ?? run.launch.audience ?? 'the audience'
+  $('#cohort').textContent = `${run.stopped ? 'Stopped' : `${rollout.percent}% of ${audience}`} · ${progressText(monitor)}`
+  $('#explanation').textContent = monitor.stale ? 'No update in a day. Ask in chat.'
+    : `Last checked ${since(monitor.checkedAt)}${monitor.source ? ` · ${monitor.source}` : ''}. Each person counts once.`
+  table('#rates', monitor.groups.map(group => [
+    group.variant, `${group.conversions.toLocaleString('en-US')} / ${group.participants.toLocaleString('en-US')}`,
+    percentOf(group.rate),
+    group.variant === 'A' ? 'Control'
+      : group.interval ? `${points(group.interval.diff)} (${points(group.interval.low)} to ${points(group.interval.high)})` : '—',
+  ]))
+  const verdict = $('.verdict')
+  const [lead, rest] = run.conclusion ? [`Copilot recommends: ${run.conclusion.recommendation}.`, run.conclusion.summary]
+    : monitor.ready ? ['Ready to conclude.', 'Copilot writes its recommendation next. You decide.']
+    : ['Too early to call.', 'Chemist doesn’t name a winner before the stopping rule is met.']
+  verdict.replaceChildren(element('b', lead), ` ${rest}`)
+  const items = [
+    ...monitor.guardrails.map(item => ({label: item.metric, ok: item.ok, detail: item.ok ? `${item.value}. Within its limit.` : `${item.value}. Over its limit. Holding is your call.`})),
+    ...(monitor.srm ? [{label: 'Even split', ok: monitor.srm.ok, detail: monitor.srm.note ?? (monitor.srm.ok ? 'Groups are the size the split expects.' : 'Groups aren’t the size the split expects.')}] : []),
+  ]
+  $('#health').hidden = !items.length
+  $('#health-label').textContent = checks('#health-checks', items)
+  const key = JSON.stringify(items.map(item => item.ok))
+  if (key !== healthKey) $('#health').open = items.some(item => !item.ok)
+  healthKey = key
+  if (state.draft) {
+    $('#draft').value = state.draft
+    reportURL = URL.createObjectURL(new Blob([state.draft], {type: 'text/markdown'}))
+    $('#download').href = reportURL
+    $('#cleanup-title').hidden = true
+    $('#cleanup').replaceChildren()
+  }
+}
+
 function results() {
+  if (state.mode === 'live') return liveResults()
   const result = state.expanded ?? state.pilot
   $('#empty').hidden = Boolean(result)
   $('#comparison').hidden = !result
@@ -145,7 +220,8 @@ function buttons() {
   const busy = saving || state.run.automatic
   $('#primary').disabled = $('#stop').disabled = $('#hold').disabled = busy
   // A live build moves with Copilot and GitHub; between decisions there's nothing to press.
-  if (state.mode === 'live' && !state.choices.length) $('#primary').disabled = true
+  if (state.mode === 'live' && !state.choices.length && !jump) $('#primary').disabled = true
+  for (const button of document.querySelectorAll('.parity button, #outcomes button')) button.disabled = saving
   $('#edit').disabled = busy
   $('#brief [type=submit]').disabled = saving
   $('#chat').disabled = busy || asking
@@ -179,9 +255,51 @@ function names(ids) {
 function livePrompts({run}) {
   if (run.handoff) return [run.handoff.prompt]
   if (!run.proposed) return ['Chemist, propose the build plan for this brief.']
-  if (run.issue) return ['Chemist, fix the build and update the canvas.']
-  if (!run.merged) return ['Chemist, how is the build going? Update the canvas.']
-  return ['Chemist, what’s left before launch?']
+  if (run.issue) return [`Chemist, what’s blocking ${stageNames[run.stage]}? Fix it and update the canvas.`]
+  return {
+    build: ['Chemist, how is the build going? Update the canvas.'],
+    verify: ['Chemist, run the Verify checks and capture each design in production for me.'],
+    launch: ['Chemist, I set the rollout in the flag tool. Read it and confirm it.'],
+    monitor: ['Chemist, check the latest results and update the canvas.'],
+    conclude: run.decision ? ['Chemist, propose the cleanup PRs.'] : ['Chemist, write the conclusion and the Discussion draft.'],
+  }[run.stage]
+}
+
+const handoffs = {
+  approval: ['Tell Copilot to start', 'Copilot hasn’t heard about the approval yet. Use chat to send it.', 'Plan approved'],
+  changes: ['Tell Copilot what to fix', 'Copilot hasn’t heard what needs to change. Use chat to send it.', 'Changes requested'],
+  choice: ['Tell Copilot your choice', 'Copilot hasn’t heard your decision yet. Use chat to send it.', 'Decision saved'],
+}
+
+// Where Monitor stands against its stopping rule, from 0 to 1.
+function watched(monitor) {
+  if (!monitor?.minPerGroup) return 0
+  const size = Math.min(monitor.smallest / monitor.minPerGroup, monitor.day / monitor.minDays)
+  return Math.min(1, Math.max(size, monitor.day / monitor.maxDays))
+}
+
+// The person's own steps in a live run: compare a variant in production, set the rollout.
+function liveTurn(run) {
+  if (run.stage === 'verify') {
+    const pending = run.review.filter(item => item.shipped && !item.verdict).map(item => item.variant)
+    if (!pending.length) return null
+    return {
+      title: `Check ${names(pending)} in production`,
+      reason: 'Compare it with the design, then choose Looks right or Needs changes.',
+      label: `Review ${pending[0]} in Designs`,
+      go: () => $('#view-designs').click(),
+    }
+  }
+  if (run.stage === 'launch') {
+    const flag = run.flags.find(item => item.url && item.purpose === 'enrollment') ?? run.flags.find(item => item.url)
+    return {
+      title: 'Start the rollout',
+      reason: `Set ${run.launch.percent}% of ${run.launch.audience ?? 'your audience'} in your flag tool. Copilot confirms once it sees it.`,
+      label: flag ? 'Open the flag' : 'See the launch step',
+      go: flag ? () => window.open(flag.url, '_blank', 'noopener,noreferrer') : focusPlan,
+    }
+  }
+  return null
 }
 
 function liveDecision() {
@@ -194,12 +312,21 @@ function liveDecision() {
   const silent = run.activity && run.activity.state !== 'idle' && Date.now() - Date.parse(run.activity.at) >= 15 * 60_000
   const large = run.changes.filter(change => change.flag).map(change => change.title)
   const working = 'Nothing is needed from you.'
+  const flags = run.flags.length
+  const created = run.flags.filter(flag => ['created', 'in_code'].includes(flag.state)).length
+  const turn = next || run.handoff || run.issue ? null : liveTurn(run)
   let title, reason, label, done = null
-  if (next) {
+  jump = turn?.go ?? null
+  if (next?.action === 'build') {
     title = 'Review the build plan'
     reason = large.length
       ? `${names(large)} ${large.length > 1 ? 'look' : 'looks'} too big for one experiment. Check the smaller option before you approve.`
-      : `Approve to let Copilot build ${plural(total, 'PR')} with enrollment off.`
+      : `Approve to let Copilot build ${plural(total, 'PR')}${flags ? ` and create ${plural(flags, 'flag')}` : ''} with enrollment off.`
+  } else if (next) {
+    title = 'Your call'
+    reason = `Copilot recommends: ${run.conclusion.recommendation}. Read the Discussion draft in Results, then decide.`
+  } else if (turn) {
+    ({title, reason, label} = turn)
   } else if (!run.proposed) {
     title = planning ? 'Copilot is planning the build' : 'Waiting on a build plan'
     reason = planning ? run.activity.note ?? 'It sizes each PR before you approve anything.'
@@ -207,15 +334,16 @@ function liveDecision() {
     label = planning ? 'Planning…' : 'Waiting on Copilot'
     done = planning ? 0.08 : 0
   } else if (run.handoff) {
-    title = 'Tell Copilot to start'
-    reason = run.handoff.problem ?? 'Copilot hasn’t heard about the approval yet. Use chat to send it.'
-    label = 'Plan approved'
+    const [heading, fallback, saved] = handoffs[run.handoff.kind]
+    title = heading
+    reason = run.handoff.problem ?? fallback
+    label = saved
     done = 0
   } else if (run.issue) {
-    title = `${run.merged ? 'Verify' : 'Build'} on hold`
+    title = `${stageNames[run.stage]} on hold`
     reason = run.issue
-    label = 'On hold'
-  } else if (!run.merged) {
+    label = run.stage === 'monitor' ? 'Hold recommended' : 'On hold'
+  } else if (run.stage === 'build' && !run.merged) {
     const pending = run.changes.find(change => change.status !== 'merged')
     title = 'Copilot is building'
     reason = silent ? 'Copilot hasn’t reported in a while. Ask in chat.'
@@ -223,15 +351,43 @@ function liveDecision() {
       : pending?.waiting ? `${pending.waiting} for “${pending.title}”.` : `${merged} of ${plural(total, 'PR')} merged.`
     label = building >= 0 ? `Building ${building + 1} of ${total}…` : `${merged} of ${total} merged…`
     done = (merged + (building >= 0 ? 0.5 : 0)) / total
-  } else if (!run.verified) {
-    title = 'Verifying the build'
-    reason = 'Waiting for checks to finish on the merged PRs.'
-    label = 'Checking PRs…'
-    done = 0.6
+  } else if (run.stage === 'build') {
+    title = 'Copilot is creating the flags'
+    reason = silent ? 'Copilot hasn’t reported in a while. Ask in chat.' : `${created} of ${plural(flags, 'flag')} created, off. ${working}`
+    label = `${created} of ${plural(flags, 'flag')}…`
+    done = flags ? created / flags : 0
+  } else if (run.stage === 'verify') {
+    const checks = run.verification
+    const passed = checks.filter(check => check.status === 'pass').length
+    const capturing = run.review.filter(item => !item.shipped).map(item => item.variant)
+    title = 'Copilot is verifying'
+    reason = silent ? 'Copilot hasn’t reported in a while. Ask in chat.'
+      : !checks.length ? `It checks the flags and telemetry in production. ${working}`
+      : passed < checks.length ? `${passed} of ${plural(checks.length, 'check')} passed. ${working}`
+      : `Checks passed. Capturing ${names(capturing)} in production, enabled for you only.`
+    label = checks.length ? `${passed} of ${plural(checks.length, 'check')}…` : 'Checking…'
+    done = checks.length ? passed / (checks.length + 1) : 0.1
+  } else if (run.stage === 'launch') {
+    title = 'Waiting on the rollout'
+    reason = 'Copilot confirms the rollout once your flag tool shows it.'
+    label = 'Waiting on you'
+  } else if (run.stage === 'monitor') {
+    const monitor = run.monitor
+    title = 'Monitoring'
+    reason = monitor.stale ? 'No update in a day. Ask in chat.'
+      : !monitor.checkedAt ? 'Waiting on Copilot’s first results check.'
+      : `${progressText(monitor)}. Too early to call.`
+    label = monitor.maxDays ? `Day ${monitor.day} of ${monitor.maxDays}…` : 'Watching…'
+    done = watched(monitor)
+  } else if (run.decision) {
+    title = `You chose to ${run.decision.choice}`
+    reason = 'Copilot proposes the cleanup PRs in chat. Publishing the Discussion is yours.'
+    label = 'Decided'
   } else {
-    title = 'Build verified'
-    reason = `${run.locked} to launch. No one is enrolled.`
-    label = 'Launch'
+    title = 'Ready to conclude'
+    reason = 'Copilot is writing its recommendation and the Discussion draft.'
+    label = 'Writing…'
+    done = 0.9
   }
   $('#next').textContent = title
   $('#reason').textContent = reason
@@ -241,15 +397,33 @@ function liveDecision() {
   if (done === null) primary.style.removeProperty('--done')
   else primary.style.setProperty('--done', String(done))
   $('#stop').hidden = $('#hold').hidden = true
+  outcomes()
   const prompts = next ? state.choices.map(choice => choice.prompt) : livePrompts(state)
-  $('#shortcut-title').textContent = run.handoff ? 'Tell Copilot to start' : 'Ask Copilot'
+  $('#shortcut-title').textContent = run.handoff ? handoffs[run.handoff.kind][0] : 'Ask Copilot'
   $('#shortcut-copy').textContent = 'Type this in the chat next to this canvas. It uses the same saved experiment.'
   $('#suggestions').replaceChildren(...prompts.map(prompt => element('p', prompt)))
   buttons()
 }
 
+// The Conclude step lists every outcome; the footer offers the recommended one.
+function outcomes() {
+  const list = $('#outcomes')
+  const choices = state.run.stage === 'conclude' ? state.choices : []
+  list.hidden = !choices.length
+  const key = JSON.stringify([state.revision, choices])
+  if (list.dataset.key === key) return
+  list.dataset.key = key
+  list.replaceChildren(...choices.map((choice, index) => {
+    const button = element('button', index ? choice.label : `${choice.label} · recommended`)
+    button.type = 'button'
+    guard(button, () => apply(choice.action, state.revision))
+    return button
+  }))
+}
+
 function decision() {
   if (!state.plan) return
+  jump = null
   if (state.mode === 'live') return liveDecision()
   $('#shortcut-title').textContent = 'Decide in Copilot'
   $('#shortcut-copy').textContent = 'Type one of these in the chat next to this canvas. Both use the same saved experiment.'
@@ -319,7 +493,7 @@ function variants() {
     card.hidden = !design
     if (!design) continue
     card.querySelector('.name').textContent = design.name
-    const picture = card.querySelector('.shot img')
+    const picture = card.querySelector('.shot:not(.shipped) img')
     const placeholder = card.querySelector('.placeholder')
     const src = !design.image ? '' : /^https:/i.test(design.image) ? design.image : `/assets/${encodeURIComponent(design.image)}`
     picture.alt = design.description
@@ -337,20 +511,51 @@ function variants() {
       if (src) picture.src = src
       else picture.removeAttribute('src')
     }
+    shipped(card, design)
     // Rebuild the list only when it changes, so a focused link keeps focus.
     const list = card.querySelector('.refs')
     // A live experiment lists the PRs Copilot opened for this variant.
     const prs = state.mode !== 'live' ? [] : state.run.changes.filter(change => change.variant === design.id && change.linked)
       .map(change => ({label: change.number ? `PR #${change.number}` : 'Linked PR', url: change.linked}))
     if (design.pr && !prs.some(item => item.url === design.pr)) prs.push({label: 'Linked PR', url: design.pr})
-    const key = JSON.stringify([design.links, prs])
+    const production = design.production ? [{label: 'Open in production', url: design.production}] : []
+    const key = JSON.stringify([design.links, prs, production])
     if (list.dataset.key === key) continue
     list.dataset.key = key
-    const items = [...design.links.map(item => reference(item)), ...prs.map(item => reference(item, 'pull'))]
+    const items = [...production.map(item => reference(item)), ...design.links.map(item => reference(item)),
+      ...prs.map(item => reference(item, 'pull'))]
     if (!items.length) items.push(element('li', 'No links yet'))
     list.replaceChildren(...items)
-    list.classList.toggle('none', !items.length || (!design.links.length && !prs.length))
+    list.classList.toggle('none', !items.length || (!design.links.length && !prs.length && !production.length))
   }
+}
+
+// Once Copilot captures a variant in production, the card shows it beside the design
+// and asks the person whether it looks right. Control needs no check.
+function shipped(card, design) {
+  const figure = card.querySelector('.shot.shipped')
+  const image = figure.querySelector('img')
+  const src = design.shipped ? `/assets/${encodeURIComponent(design.shipped)}` : ''
+  figure.hidden = !src
+  card.querySelector('.views').toggleAttribute('data-pair', Boolean(src))
+  image.alt = `${design.name} in production`
+  if (image.dataset.src !== src) {
+    image.dataset.src = src
+    if (src) image.src = src
+    else image.removeAttribute('src')
+  }
+  const parity = card.querySelector('.parity')
+  if (!parity) return
+  const review = state.mode === 'live' ? design.review : null
+  const asking = Boolean(review?.shipped && !review.verdict && state.run.stage === 'verify')
+  const copy = review?.verdict === 'right' ? `${design.id} looks right in production.`
+    : review?.verdict === 'changes' ? `${design.id} needs changes: “${review.note}”. Copilot is fixing it.`
+    : asking ? `Does ${design.id} in production match the design?` : ''
+  parity.hidden = !copy
+  parity.dataset.verdict = review?.verdict ?? ''
+  parity.setAttribute('aria-label', `Review ${design.id}`)
+  parity.querySelector('.parity-copy').textContent = copy
+  parity.querySelector('.buttons').hidden = !asking
 }
 
 // Revisions order decisions; a live pulse orders saves between them (activity, GitHub).
@@ -366,8 +571,10 @@ function render(next) {
   const previous = state
   state = next
   const live = state.mode === 'live'
-  $('#empty-copy').textContent = live ? 'Results need a feature flag connection. Copilot builds and verifies the PRs first.'
-    : 'Results will pour in here once you’ve started the live experiment.'
+  if (!live) {
+    $('#empty-copy').textContent = 'Results will pour in here once you’ve started the live experiment.'
+    $('#empty-title').textContent = 'No pilot results yet'
+  }
   for (const label of document.querySelectorAll('.demo-only')) label.hidden = live
   $('#edit-note').textContent = live ? 'A is what’s live today. Saving keeps the build plan.'
     : 'A is what’s live today. Saving clears the build and its checks.'
@@ -391,14 +598,21 @@ function render(next) {
   }
   results()
   decision()
-  if (!previous || previous.phase !== state.phase) {
-    showTab(state.phase === 'draft' ? 'designs' : 'results')
-  }
+  if (!previous || home(previous) !== home(state)) showTab(home(state))
   const fromChat = previous && state.history.at(-1)?.source === 'Chat'
   $('#feedback').textContent = fromChat ? `${state.history.at(-1).label} in chat.` : ''
   if ($('#editor').open && editRevision !== state.revision) {
     $('#edit-error').textContent = 'The experiment changed. Copy your edits and reopen Edit details before saving.'
   }
+  if ($('#needs').open && needs?.revision !== state.revision) {
+    $('#needs-error').textContent = 'The experiment changed. Copy your note and reopen Needs changes before sending.'
+  }
+}
+
+// The tab that matters most right now: designs until people are enrolled, then results.
+function home(view) {
+  if (view.mode === 'live') return view.run.launched ? 'results' : 'designs'
+  return view.phase === 'draft' ? 'designs' : 'results'
 }
 
 async function apply(action, revision, patch) {
@@ -419,13 +633,58 @@ async function apply(action, revision, patch) {
     saving = false
     buttons()
   }
-  if (action === 'build') focusPlan()
+  if (action === 'build' || state.mode === 'live') focusPlan()
   else if (action === 'hold') $('#primary').focus()
-  else showTab(state.phase === 'draft' ? 'designs' : 'results', true)
+  else showTab(home(state), true)
+}
+
+// A verdict on a variant in production. Needs changes sends the note to Copilot once.
+async function review(input) {
+  if (saving) return
+  saving = true
+  buttons()
+  problem('')
+  $('#feedback').textContent = $('#needs-error').textContent = ''
+  try {
+    render(await request('/review', input))
+    $('#needs').close()
+  } catch (error) {
+    if ($('#needs').open) $('#needs-error').textContent = error.message
+    else problem(error.message)
+    return
+  } finally {
+    saving = false
+    buttons()
+  }
+  const copy = cards.find(card => card.dataset.arm === input.variant)?.querySelector('.parity-copy')
+  if (copy) {
+    copy.tabIndex = -1
+    copy.focus()
+  }
+}
+
+for (const card of cards) {
+  const parity = card.querySelector('.parity')
+  if (!parity) continue
+  const variant = card.dataset.arm
+  guard(parity.querySelector('.looks-right'), revision => review({revision, variant, verdict: 'right'}))
+  parity.querySelector('.needs-changes').onclick = () => {
+    needs = {variant, revision: state.revision}
+    $('#needs-title').textContent = `What needs to change in ${variant}?`
+    $('#needs-error').textContent = ''
+    $('#needs-form').reset()
+    $('#needs').showModal()
+  }
+}
+
+$('#needs-form').onsubmit = event => {
+  event.preventDefault()
+  const note = $('#needs-form').elements.namedItem('note').value.replace(/\s+/g, ' ').trim()
+  review({...needs, verdict: 'changes', note})
 }
 
 // Don't let a press begin on one decision and end on a different one.
-for (const button of [$('#primary'), $('#stop'), $('#hold')]) {
+function guard(button, decide, deciding = () => true) {
   let pressedRevision
   button.onpointerdown = () => { pressedRevision = saving ? null : state.revision }
   button.onkeydown = event => {
@@ -436,12 +695,21 @@ for (const button of [$('#primary'), $('#stop'), $('#hold')]) {
   button.onclick = event => {
     const revision = pressedRevision
     pressedRevision = undefined
-    if (event.detail > 1 || revision === null || !state.choices.length) return
+    if (event.detail > 1 || revision === null || !deciding()) return
     if (revision !== undefined && revision !== state.revision) {
       return problem('The experiment changed. Review the new step before deciding.')
     }
-    apply(button.id === 'primary' ? state.choices[0].action : button.id, state.revision)
+    decide(state.revision)
   }
+}
+
+for (const button of [$('#primary'), $('#stop'), $('#hold')]) {
+  guard(button, revision => apply(button.id === 'primary' ? state.choices[0].action : button.id, revision), () => {
+    if (state.choices.length) return true
+    // A live step that's the person's to take outside a decision: go to it.
+    if (button.id === 'primary' && jump && !saving) jump()
+    return false
+  })
 }
 function field(name) {
   return $('#brief').elements.namedItem(name)

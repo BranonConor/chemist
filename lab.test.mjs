@@ -468,9 +468,13 @@ const liveBrief = {
   variants: [{id: 'A', description: 'Shows today’s footer.'}, {id: 'B', name: 'Clear label', description: 'Names how many findings load.'}],
 }
 const livePrs = [
-  {id: 'b-label', title: 'feat(findings): add the clear label behind the experiment flag', variant: 'B', summary: 'Adds the label.', size: 'Small'},
-  {id: 'tracking', title: 'feat(findings): record opens for the experiment', summary: 'Counts each viewer once.', size: 'Medium', smallerAlternative: 'x'},
+  {id: 'b-label', title: 'feat(findings): add the clear label behind the experiment flag', variant: 'B', summary: 'Adds the label.', size: 'Small', includes: ['ui', 'flag']},
+  {id: 'tracking', title: 'feat(findings): record opens for the experiment', summary: 'Counts each viewer once.', size: 'Medium', smallerAlternative: 'x', includes: ['telemetry']},
 ]
+const livePlan = {
+  flags: [{id: 'enrollment', name: 'findings_footer_experiment', purpose: 'enrollment'}],
+  stoppingRule: {minPerGroup: 900, maxDays: 14},
+}
 
 function liveLab(t, id = 'footer-label') {
   const {lab, reopen, file} = fixture(t, {id})
@@ -496,20 +500,26 @@ test('a live experiment takes two or three variants and an agent-proposed plan t
 
   for (const prs of [[], Array(9).fill(livePrs[0]), [livePrs[0], livePrs[0]], [{...livePrs[0], variant: 'C'}],
     [{...livePrs[0], size: 'Large'}], [{...livePrs[0], extra: true}], [{...livePrs[0], id: '../x'}]]) {
-    assert.throws(() => lab.proposePlan({revision: 3, prs}), prs.length ? undefined : /1 to 8/)
+    assert.throws(() => lab.proposePlan({revision: 3, prs, ...livePlan}), prs.length ? undefined : /1 to 8/)
   }
+  assert.throws(() => lab.proposePlan({revision: 3, prs: livePrs, stoppingRule: livePlan.stoppingRule}), /starting with enrollment/)
+  assert.throws(() => lab.proposePlan({revision: 3, prs: livePrs, flags: livePlan.flags}), /stopping rule/)
+  assert.throws(() => lab.proposePlan({revision: 3, prs: livePrs, ...livePlan, stoppingRule: {minPerGroup: 900, maxDays: 14, minDays: 21}}), /minimum days/)
   assert.throws(() => lab.setActivity({state: 'building', prId: 'b-label'}), {code: 'not_approved'})
   state = lab.setActivity({state: 'planning', note: 'Sizing the PRs'})
   assert.equal(state.revision, 3)
   assert.equal(state.run.activity.note, 'Sizing the PRs')
-  state = lab.proposePlan({revision: 3, prs: livePrs})
+  state = lab.proposePlan({revision: 3, prs: livePrs, ...livePlan})
   assert.equal(state.history.at(-1).label, 'Copilot proposed 2 PRs')
   assert.equal(state.run.activity, null)
   assert.equal(state.run.changes[1].alternative, null)
+  assert.deepEqual(state.run.changes.map(change => change.includes), [['ui', 'flag'], ['telemetry']])
+  assert.deepEqual(state.run.flags.map(flag => [flag.name, flag.state]), [['findings_footer_experiment', 'planned']])
+  assert.deepEqual(state.run.stoppingRule, {minPerGroup: 900, maxDays: 14, minDays: 7, guardrails: []})
   assert.deepEqual(state.choices.map(choice => choice.action), ['build'])
   assert.throws(() => lab.updatePr({prId: 'b-label', status: 'building'}), {code: 'not_approved'})
   for (const action of ['start', 'hold', 'expand', 'stop', 'repeat']) {
-    assert.throws(() => lab.apply({revision: 4, action}, 'Chat'), {code: 'wrong_step', message: /feature flag connection/})
+    assert.throws(() => lab.apply({revision: 4, action}, 'Chat'), {code: 'wrong_step', message: /your flag tool/})
   }
   assert.throws(() => lab.participant(1), {code: 'wrong_step'})
 
@@ -524,7 +534,7 @@ test('a live experiment takes two or three variants and an agent-proposed plan t
   assert.throws(() => lab.apply({revision: 5, action: 'build'}, 'Canvas'), {code: 'wrong_step'})
 
   // A revised plan needs approval again; approving it in chat sends nothing.
-  state = lab.proposePlan({revision: 5, prs: livePrs.slice(0, 1)})
+  state = lab.proposePlan({revision: 5, prs: livePrs.slice(0, 1), ...livePlan})
   assert.equal(state.history.at(-1).label, 'Copilot revised the build plan')
   assert.equal(state.run.approved, false)
   state = lab.decide({revision: 6, action: 'build'})
@@ -535,7 +545,7 @@ test('a live experiment takes two or three variants and an agent-proposed plan t
 
 test('a live PR is linked once, then GitHub owns its status until Build and Verify finish', async t => {
   const {lab} = liveLab(t)
-  lab.proposePlan({revision: 1, prs: livePrs})
+  lab.proposePlan({revision: 1, prs: livePrs, ...livePlan})
   lab.decide({revision: 2, action: 'build'})
   assert.throws(() => lab.setActivity({state: 'planning'}), {code: 'wrong_step'})
   assert.throws(() => lab.setActivity({state: 'building', prId: 'nope'}))
@@ -573,10 +583,145 @@ test('a live PR is linked once, then GitHub owns its status until Build and Veri
   await lab.refresh()
   state = lab.read()
   assert.equal(state.github.connected, true)
-  assert.equal(state.run.stage, 'launch')
+  assert.deepEqual([state.run.merged, state.run.stage], [true, 'build'])
   assert.deepEqual(state.run.facts.map(item => item.detail), ['Merged · no checks reported', 'Merged · no checks reported'])
   assert.deepEqual(state.choices, [])
   assert.equal(state.designs.find(design => design.id === 'B').stage, 'merged')
+})
+
+const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)])
+
+// Approves the plan in chat and reports both PRs merged on GitHub.
+async function mergedLab(t) {
+  const setup = liveLab(t)
+  const {lab} = setup
+  lab.proposePlan({revision: 1, prs: livePrs, ...livePlan})
+  lab.decide({revision: 2, action: 'build'})
+  const unwatch = lab.watch(() => Promise.resolve({state: 'MERGED', mergedAt: 'x', statusCheckRollup: []}))
+  t.after(unwatch)
+  lab.updatePr({prId: 'b-label', url: 'https://github.com/o/r/pull/1'})
+  await lab.refresh()
+  lab.updatePr({prId: 'tracking', url: 'https://github.com/o/r/pull/2'})
+  await lab.refresh()
+  assert.equal(lab.read().run.merged, true)
+  const source = mkdtempSync(join(tmpdir(), 'chemist-shot-'))
+  t.after(() => rmSync(source, {recursive: true, force: true}))
+  const shot = (name, data = png) => {
+    writeFileSync(join(source, name), data)
+    return join(source, name)
+  }
+  return {...setup, shot}
+}
+
+async function verifiedLab(t) {
+  const setup = await mergedLab(t)
+  const {lab, shot} = setup
+  lab.updateFlag({flagId: 'enrollment', state: 'created', url: 'https://flags.example.com/enrollment'})
+  lab.reportCheck({id: 'exposure', label: 'Exposure fires once per viewer', status: 'pass'})
+  lab.addAsset({revision: lab.read().revision, variant: 'B', path: shot('b.png'), kind: 'shipped'})
+  const state = lab.review({revision: lab.read().revision, variant: 'B', verdict: 'right'})
+  assert.equal(state.run.stage, 'launch')
+  return setup
+}
+
+test('Build needs its flags created off; Verify needs every agent check and the person’s look at production', async t => {
+  const {lab, reopen, sent, shot} = await mergedLab(t)
+  assert.throws(() => lab.updateFlag({flagId: 'nope', state: 'created'}), /approved build plan/)
+  assert.throws(() => lab.updateFlag({flagId: 'enrollment', state: 'on'}), /planned, created/)
+  assert.throws(() => lab.updateFlag({flagId: 'enrollment', state: 'created', url: 'javascript:alert(1)'}))
+  let state = lab.updateFlag({flagId: 'enrollment', state: 'created', url: 'https://flags.example.com/enrollment'})
+  assert.equal(state.history.at(-1).label, 'Flag findings_footer_experiment: Created, off')
+  assert.deepEqual([state.run.built, state.run.stage], [true, 'verify'])
+
+  state = lab.reportCheck({id: 'exposure', label: 'Exposure fires once per viewer', status: 'fail', evidence: 'Fired twice on reload'})
+  assert.match(state.run.issue, /Exposure fires once per viewer failed/)
+  assert.throws(() => lab.review({revision: state.revision, variant: 'B', verdict: 'right'}), /capture B in production/)
+  assert.throws(() => lab.addAsset({revision: state.revision, variant: 'B', path: shot('b.png'), url: 'https://example.com'}), /production link/)
+  state = lab.addAsset({revision: state.revision, variant: 'B', path: shot('b.png'), kind: 'shipped', url: 'https://example.com/findings'})
+  assert.deepEqual([state.designs[1].shipped !== null, state.designs[1].production], [true, 'https://example.com/findings'])
+  state = lab.reportCheck({id: 'exposure', label: 'Exposure fires once per viewer', status: 'pass'})
+  assert.deepEqual([state.run.issue, state.run.stage, state.run.verified], [null, 'verify', false])
+
+  // Needs changes sends the build back and tells Copilot once.
+  const stale = state.revision - 1
+  assert.throws(() => lab.review({revision: stale, variant: 'B', verdict: 'right'}), {code: 'stale'})
+  assert.throws(() => lab.review({revision: state.revision, variant: 'B', verdict: 'changes'}), /what needs to change/)
+  state = lab.review({revision: state.revision, variant: 'B', verdict: 'changes', note: 'The label wraps on narrow screens'})
+  assert.deepEqual([state.run.stage, state.run.built], ['build', false])
+  assert.match(state.run.issue, /B needs changes/)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /B .*needs changes|wraps on narrow screens/)
+  assert.equal(reopen().read().run.handoff, null)
+
+  // A new capture clears the old verdict; Looks right finishes Verify without a message.
+  state = lab.addAsset({revision: state.revision, variant: 'B', path: shot('b2.png', Buffer.concat([png, Buffer.from([1])])), kind: 'shipped'})
+  assert.deepEqual([state.run.stage, state.designs[1].review.verdict], ['verify', null])
+  state = lab.review({revision: state.revision, variant: 'B', verdict: 'right'})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual([state.run.stage, state.run.verified, sent.length], ['launch', true, 1])
+})
+
+test('only a confirmed rollout opens Monitor, and Conclude waits for the stopping rule before the person decides once', async t => {
+  const {lab, sent} = await verifiedLab(t)
+  const now = new Date().toISOString()
+  const groups = (a, b) => [{variant: 'A', participants: a, conversions: Math.round(a / 10)}, {variant: 'B', participants: b, conversions: Math.round(b / 8)}]
+  assert.throws(() => lab.recordResults({at: now, groups: groups(1, 1)}), {code: 'wrong_step'})
+  assert.throws(() => lab.recordRollout({percent: 0, confirmedAt: now}), /above 0%/)
+  assert.throws(() => lab.recordRollout({percent: 3, confirmedAt: '2999-01-01T00:00:00Z'}), /future/)
+  let state = lab.recordRollout({percent: 3, audience: 'staff', confirmedAt: now})
+  assert.deepEqual([state.run.stage, state.run.launched, state.history.at(-1).label], ['monitor', true, 'Rollout confirmed at 3% of staff'])
+  assert.throws(() => lab.updateFlag({flagId: 'enrollment', state: 'in_code'}), /running/)
+
+  assert.throws(() => lab.recordResults({at: now, groups: groups(1, 1).slice(0, 1)}), /each of A, B/)
+  assert.throws(() => lab.recordResults({at: now, groups: [{variant: 'A', participants: 1, conversions: 2}, groups(1, 1)[1]]}), /conversions/)
+  state = lab.recordResults({at: now, groups: groups(412, 405), guardrails: [{metric: 'Error rate', value: '0.1%', ok: true}]})
+  assert.deepEqual([state.run.monitor.smallest, state.run.monitor.ready, state.run.stage], [405, false, 'monitor'])
+  assert.deepEqual(state.choices, [])
+  const draft = {recommendation: 'ship B', summary: 'B helped.', discussionDraft: '# Learnings'}
+  assert.throws(() => lab.conclude({revision: state.revision, ...draft}), /Too early to call/)
+
+  state = lab.recordResults({at: now, groups: groups(420, 410), guardrails: [{metric: 'Error rate', value: '2%', ok: false}]})
+  assert.match(state.run.issue, /Guardrail breached: Error rate/)
+  state = lab.recordRollout({percent: 0, confirmedAt: new Date().toISOString()})
+  assert.deepEqual([state.run.stopped, state.run.stage, state.run.monitor.reason], [true, 'conclude', 'stopped'])
+  assert.throws(() => lab.conclude({revision: state.revision, ...draft, recommendation: 'ship C'}), /no C/)
+  state = lab.conclude({revision: state.revision, ...draft})
+  assert.deepEqual(state.choices.map(choice => choice.action), ['ship-B', 'keep', 'iterate'])
+
+  state = lab.apply({revision: state.revision, action: 'ship-B'}, 'Canvas')
+  assert.equal(state.run.decision.choice, 'ship B')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /chose to ship B/)
+  assert.throws(() => lab.apply({revision: state.revision - 1, action: 'keep'}, 'Canvas'), {code: 'stale'})
+  assert.deepEqual(state.choices, [])
+})
+
+test('an outcome chosen in chat is recorded without messaging Copilot', async t => {
+  const {lab, sent} = await verifiedLab(t)
+  lab.recordRollout({percent: 3, confirmedAt: new Date().toISOString()})
+  let state = lab.recordRollout({percent: 0, confirmedAt: new Date().toISOString()})
+  state = lab.conclude({revision: state.revision, recommendation: 'keep A', summary: 'No clear change.', discussionDraft: '# Learnings'})
+  assert.equal(state.choices[0].action, 'keep')
+  state = lab.decide({revision: state.revision, action: 'keep'})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual([state.run.decision.choice, state.run.handoff, sent.length], ['keep A', null, 0])
+})
+
+test('a live run saved before flags and checks existed still opens, unchanged on disk', t => {
+  const {lab, file, reopen} = liveLab(t)
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  saved.live = {
+    prs: livePrs.map((pr, i) => ({...pr, url: `https://github.com/o/r/pull/${i + 1}`, number: i + 1, github: {status: 'merged', checks: 'passing', waiting: null}})),
+    approved: {revision: 1, at: '2025-01-01T00:00:00Z'}, delivered: 1, activity: null,
+  }
+  const text = JSON.stringify(saved, null, 2)
+  writeFileSync(file, text)
+  const state = reopen().read()
+  assert.deepEqual([state.run.stage, state.run.flags, state.run.verification, state.run.launched], ['verify', [], [], false])
+  assert.equal(readFileSync(file, 'utf8'), text)
+  assert.equal(lab.read().revision, 1)
 })
 
 test('add_asset copies only real images into the experiment’s assets folder', t => {
@@ -609,12 +754,18 @@ test('add_asset copies only real images into the experiment’s assets folder', 
 test('the activation manifest declares every action with lab’s limits', () => {
   const [canvas] = manifest.canvases
   assert.deepEqual(canvas.actions.map(action => action.name),
-    ['get_state', 'edit_brief', 'add_asset', 'set_activity', 'propose_plan', 'update_pr', 'decide', 'inspect_participant'])
+    ['get_state', 'edit_brief', 'add_asset', 'set_activity', 'propose_plan', 'update_pr', 'update_flag', 'report_check',
+      'record_rollout', 'record_results', 'conclude', 'decide', 'inspect_participant'])
   const props = name => canvas.actions.find(action => action.name === name).inputSchema.properties
   assert.deepEqual(props('decide').action.enum, Object.keys(steps))
   assert.equal(props('edit_brief').title.maxLength, limits.title)
   assert.equal(props('propose_plan').prs.maxItems, limits.prs)
   assert.equal(props('propose_plan').prs.items.properties.title.maxLength, limits.prTitle)
   assert.equal(props('update_pr').note.maxLength, limits.note)
+  assert.equal(props('propose_plan').flags.maxItems, limits.flags)
+  assert.deepEqual(props('propose_plan').prs.items.properties.includes.items.enum, ['ui', 'telemetry', 'flag'])
+  assert.equal(props('update_flag').state.enum.includes('created'), true)
+  assert.equal(props('update_flag').percent, undefined)
+  assert.equal(props('conclude').discussionDraft.maxLength, limits.discussion)
   assert.doesNotMatch(JSON.stringify(manifest), /:null[,}\]]/)
 })

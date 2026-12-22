@@ -307,6 +307,7 @@ body:has(#preferences:popover-open) button {transition: none}
 .line[open] summary::after {transform: rotate(225deg); translate: 0 3px}
 .line summary > span {color: var(--muted); font-weight: 450; font-size: .91rem; margin-inline-start: auto; white-space: nowrap}
 .line summary:has(span)::after {margin-inline-start: 0}
+#health-title {margin: 0; color: inherit; font: inherit; white-space: normal}
 .line summary:hover {text-decoration: underline; text-underline-offset: 3px}
 .line p + p {margin-top: 10px}
 
@@ -419,6 +420,29 @@ details[open]::details-content {
 #deployments li {display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-block: 4px; font-size: .95rem}
 #deployments span {text-align: right; font-size: .91rem; color: var(--muted)}
 #deployments span[data-tone="danger"] {color: var(--danger)}
+/* Live build: flags sit under the PRs as a second, quieter list. */
+.group {margin: 4px 0 0; font-size: .86rem; font-weight: 600; color: var(--muted)}
+#flag-list {margin: 4px 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--rule)}
+#flag-list .pr-head strong {font-family: var(--font-mono, ui-monospace, monospace); font-size: .88rem; font-weight: 550; overflow-wrap: anywhere}
+#rule {margin-bottom: 10px; font-size: .88rem}
+#agent-checks {margin-bottom: 8px; font-size: .93rem}
+#agent-checks li {padding-block: 6px}
+#agent-checks .pending::before {content: "…"; color: var(--muted)}
+#agent-checks a {font-size: .88rem}
+#launch-flags {margin-bottom: 10px}
+#outcomes {gap: 8px; margin-bottom: 10px}
+/* Reference and Shipped share the card once Copilot captures production. */
+.views {display: grid; gap: 8px}
+.views[data-pair] {grid-template-columns: repeat(2, minmax(0, 1fr))}
+.view {
+  position: absolute; z-index: 1; top: 6px; left: 6px; padding: 0 6px; border-radius: 4px;
+  background: var(--paper); color: var(--muted); font-size: .78rem; font-weight: 600; line-height: 18px;
+}
+.views:not([data-pair]) .view {display: none}
+.parity {display: grid; gap: 6px; padding-top: 4px}
+.parity p {margin: 0; font-size: .9rem}
+.parity .buttons {gap: 8px}
+.parity[data-verdict="changes"] p {color: var(--danger)}
 #empty, #comparison {padding-block: 16px}
 #empty {display: flex; align-items: flex-start; gap: 16px}
 #empty svg {overflow: visible}

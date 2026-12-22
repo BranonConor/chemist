@@ -163,6 +163,11 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             <p id="build-copy" hidden></p>
             <p class="muted" id="github-note" hidden></p>
             <ol id="changes" aria-label="Pull requests"></ol>
+            <div id="flags" hidden>
+              <h3 class="group">Flags</h3>
+              <ul id="flag-list" aria-label="Feature flags"></ul>
+            </div>
+            <p class="muted" id="rule" hidden></p>
           </div>
         </li>
         <li>
@@ -173,6 +178,9 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           <div id="verify" class="evidence" hidden>
             <p id="verify-copy"></p>
             <ul id="deployments"></ul>
+            <ul class="checks" id="agent-checks" aria-label="Copilot’s checks" hidden></ul>
+            <p id="parity-copy" hidden></p>
+            <button class="link" id="view-designs" hidden>Review in Designs</button>
             <details class="line" id="rehearsal" hidden>
               <summary>Checks and A/A<span id="proof-label"></span></summary>
               <p class="muted">In the A/A check, every group sees the current design (A). These test visits never enter the pilot.</p>
@@ -187,6 +195,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </button>
           <div id="launch" class="evidence" hidden>
             <p id="launch-copy"></p>
+            <ul class="refs" id="launch-flags" aria-label="Flags" hidden></ul>
             <p class="muted" id="launch-note">One design per person. Widening the pilot won’t change anyone’s design.</p>
           </div>
         </li>
@@ -197,6 +206,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </button>
           <div id="monitor" class="evidence" hidden>
             <p id="monitor-copy"></p>
+            <p class="muted" id="monitor-note" hidden></p>
             <button class="link" id="view-results">See results and checks</button>
           </div>
         </li>
@@ -207,6 +217,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </button>
           <div id="conclude" class="evidence" hidden>
             <p id="conclude-copy"></p>
+            <div class="buttons" id="outcomes" role="group" aria-label="Your decision" hidden></div>
             <button class="link" id="view-drafts">Review drafts</button>
           </div>
         </li>
@@ -231,15 +242,22 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
               <h2 id="design-a"><span class="letter">A<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="inked"><span class="name"></span><svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></span></h2>
               <span class="pill">Control<svg viewBox="0 0 80 22" preserveAspectRatio="none" aria-hidden="true"><use href="#pill"/></svg></span>
             </div>
-            <figure class="shot">
-              <img alt="" referrerpolicy="no-referrer" hidden>
-              <div class="placeholder">
-                <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
-                <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
-                <strong>No image yet</strong>
-                <span class="caption"></span>
-              </div>
-            </figure>
+            <div class="views">
+              <figure class="shot">
+                <figcaption class="view">Reference</figcaption>
+                <img alt="" referrerpolicy="no-referrer" hidden>
+                <div class="placeholder">
+                  <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
+                  <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
+                  <strong>No image yet</strong>
+                  <span class="caption"></span>
+                </div>
+              </figure>
+              <figure class="shot shipped" hidden>
+                <figcaption class="view">Shipped</figcaption>
+                <img alt="" referrerpolicy="no-referrer">
+              </figure>
+            </div>
             <ul class="refs" aria-label="Code references"></ul>
           </article>
           <article class="variant" data-arm="B" aria-labelledby="design-b">
@@ -247,32 +265,54 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
               <h2 id="design-b"><span class="letter">B<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="inked"><span class="name"></span><svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></span></h2>
               <span class="pill">Experimental<svg viewBox="0 0 80 22" preserveAspectRatio="none" aria-hidden="true"><use href="#pill"/></svg></span>
             </div>
-            <figure class="shot">
-              <img alt="" referrerpolicy="no-referrer" hidden>
-              <div class="placeholder">
-                <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
-                <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
-                <strong>No image yet</strong>
-                <span class="caption"></span>
-              </div>
-            </figure>
+            <div class="views">
+              <figure class="shot">
+                <figcaption class="view">Reference</figcaption>
+                <img alt="" referrerpolicy="no-referrer" hidden>
+                <div class="placeholder">
+                  <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
+                  <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
+                  <strong>No image yet</strong>
+                  <span class="caption"></span>
+                </div>
+              </figure>
+              <figure class="shot shipped" hidden>
+                <figcaption class="view">Shipped</figcaption>
+                <img alt="" referrerpolicy="no-referrer">
+              </figure>
+            </div>
             <ul class="refs" aria-label="Design resources"></ul>
+            <div class="parity" role="group" hidden>
+              <p class="parity-copy"></p>
+              <div class="buttons"><button class="looks-right">Looks right</button><button class="needs-changes">Needs changes</button></div>
+            </div>
           </article>
           <article class="variant" data-arm="C" aria-labelledby="design-c">
             <div class="head">
               <h2 id="design-c"><span class="letter">C<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="inked"><span class="name"></span><svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></span></h2>
               <span class="pill">Experimental<svg viewBox="0 0 80 22" preserveAspectRatio="none" aria-hidden="true"><use href="#pill"/></svg></span>
             </div>
-            <figure class="shot">
-              <img alt="" referrerpolicy="no-referrer" hidden>
-              <div class="placeholder">
-                <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
-                <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
-                <strong>No image yet</strong>
-                <span class="caption"></span>
-              </div>
-            </figure>
+            <div class="views">
+              <figure class="shot">
+                <figcaption class="view">Reference</figcaption>
+                <img alt="" referrerpolicy="no-referrer" hidden>
+                <div class="placeholder">
+                  <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
+                  <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
+                  <strong>No image yet</strong>
+                  <span class="caption"></span>
+                </div>
+              </figure>
+              <figure class="shot shipped" hidden>
+                <figcaption class="view">Shipped</figcaption>
+                <img alt="" referrerpolicy="no-referrer">
+              </figure>
+            </div>
             <ul class="refs" aria-label="Design resources"></ul>
+            <div class="parity" role="group" hidden>
+              <p class="parity-copy"></p>
+              <div class="buttons"><button class="looks-right">Looks right</button><button class="needs-changes">Needs changes</button></div>
+            </div>
           </article>
         </div>
       </section>
@@ -289,7 +329,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             <path d="M4 55q19-2 43-.6M39 19l4-3m-2 9 5 .5"/>
           </svg>
           <div>
-            <h2>No pilot results yet</h2>
+            <h2 id="empty-title">No pilot results yet</h2>
             <p id="empty-copy">Results will pour in here once you’ve started the live experiment.</p>
           </div>
         </div>
@@ -298,10 +338,10 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           <p id="explanation" class="muted"></p>
           <table>
             <caption class="sr">Unique viewers who met the success metric</caption>
-            <thead><tr><th>Design</th><th>Success / seen</th><th>Rate</th><th>vs. A</th></tr></thead>
+            <thead><tr><th>Design</th><th>Success / seen</th><th>Rate</th><th id="versus">vs. A</th></tr></thead>
             <tbody id="rates"></tbody>
           </table>
-          <p class="muted">Rates use unique viewers, including those who never clicked. Differences are in percentage points (pp).</p>
+          <p class="muted" id="rates-note">Rates use unique viewers, including those who never clicked. Differences are in percentage points (pp).</p>
           <p class="verdict"><b>Inconclusive.</b> Not enough evidence yet to call a winner.</p>
           <div id="report" hidden>
             <h2>Discussion draft</h2>
@@ -316,9 +356,9 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             <div id="cleanup"></div>
           </div>
           <details class="line" id="health">
-            <summary>Rollout checks<span id="health-label"></span></summary>
+            <summary><span id="health-title">Rollout checks</span><span id="health-label"></span></summary>
             <ul class="checks" id="health-checks"></ul>
-            <table>
+            <table id="health-grid">
               <caption class="sr">Assignment and load health in this stage</caption>
               <thead><tr><th>Design</th><th>Assigned</th><th>Errors</th><th>p95 load</th></tr></thead>
               <tbody id="health-table"></tbody>
@@ -415,6 +455,16 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       </div>
     </form>
   </dialog>
+  <dialog id="needs" aria-labelledby="needs-title">
+    <form id="needs-form">
+      <div class="dialog-head"><h2 id="needs-title">What needs to change?</h2><button type="button" class="icon" data-close aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></div>
+      <p id="needs-copy" class="muted">Copilot fixes it and captures it in production again. No one else is enrolled.</p>
+      <label class="note">What’s different from the design<textarea name="note" rows="2" maxlength="140" required></textarea></label>
+      <p id="needs-error" role="alert"></p>
+      <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Send to Copilot</button></div>
+    </form>
+  </dialog>
+
   <dialog id="shortcut" aria-labelledby="shortcut-title">
     <div class="dialog-head"><h2 id="shortcut-title">Decide in Copilot</h2><button type="button" class="icon" data-close aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></div>
     <p id="shortcut-copy">Type one of these in the chat next to this canvas. Both use the same saved experiment.</p>
