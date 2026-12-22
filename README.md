@@ -2,7 +2,7 @@
 
 Chemist is a Copilot canvas and companion skill for running a UI experiment from brief to decision. Describe the experiment in chat; Copilot drafts the brief and the canvas shows it. One plan, shown as **Experiment method**, follows the work, whether you use chat, the canvas or both.
 
-This MVP runs locally. The assignment, event replay, verification and reports run in code, and the preview in How assignment works is interactive. The pull requests, reviews, checks, deployments, flags, staff and visits are produced by a local runner. It doesn't connect to a product repository, send telemetry, change live traffic or publish anything.
+This MVP runs locally. The assignment, event replay, verification and reports run in code. The pull requests, reviews, checks, deployments, flags, staff and visits are produced by a local runner. It doesn't connect to a product repository, send telemetry, change live traffic or publish anything.
 
 ## The brief
 
@@ -15,7 +15,7 @@ A new experiment name opens an empty canvas with an example prompt. `findings` o
 The canvas shows the brief first, then the Experiment method (the five steps below), then Resources: the Designs and Results tabs.
 
 
-1. **Build.** Nothing is built until you approve the plan: where the UI lives, one PR per new variant, one for the flag and assignment, and one for tracking. Each variant gets a size read from its description. Small and Medium are fine; Large (a new page, flow, feature or redesign) is flagged as too big for one experiment, with a smaller alternative. After approval each PR moves through Draft, In review, Checks running, Merged and Deployed, showing who it waits on. Each PR could run in its own Copilot session.
+1. **Build.** Nothing is built until you approve the plan: one PR per experimental variant (A is what's live today and isn't built). Each variant PR also carries the experiment flag, assignment and tracking, and Verify checks them before launch. Each variant gets a size read from its description. Small and Medium are fine; Large (a new page, flow, feature or redesign) is flagged as too big for one experiment, with a smaller alternative. After approval each PR moves through Draft, In review, Checks running, Merged and Deployed, showing who it waits on. Each PR could run in its own Copilot session.
 2. **Verify.** The runner checks the deployed copy against the current brief, keeps enrollment at zero and runs an identical-design rehearsal (A/A) to check that the measurements agree.
 3. **Launch.** Approve a 3% pilot with 90 participants.
 4. **Monitor.** Compare unique viewers and successes in Results. Hold at the current percentage, expand to 30% if healthy, or stop. The larger group includes the original pilot. Previews and rehearsal visits never enter results.

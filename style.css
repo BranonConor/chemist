@@ -47,7 +47,7 @@ body {
   color-scheme: inherit; color: var(--ink); background: var(--paper);
 }
 .wrap {width: 100%; padding-inline: var(--pad)}
-.bar, .decision, .tabbar, .buttons, [role="tablist"], .line summary, #lookup {
+.bar, .decision, .tabbar, .buttons, [role="tablist"], .line summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -286,20 +286,6 @@ body:has(#preferences:popover-open) button {transition: none}
 /* The whole card wakes the doodle, not just its links. */
 .variant:is(:hover, :focus-within) .letter svg {display: block; animation: flick 170ms ease-out}
 @keyframes flick {from {scale: .5; translate: 2px 2px} to {scale: 1; translate: 0 0}}
-.sample {display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; font-size: .91rem}
-/* Specimens imitate the product under test, so they keep their own button style. */
-.sample button {
-  max-width: 100%; min-height: 32px; background: var(--soft); color: var(--ink); border-radius: 7px;
-  box-shadow: 0 1px 1px #0000000a; font-size: 1rem; font-weight: 500; line-height: 1.4; padding: 5px 12px;
-}
-.sample button:hover {background: var(--hover); border-color: color-mix(in srgb, var(--rule) 65%, var(--ink))}
-.sample button:active {background: var(--rule)}
-.note {display: flex; align-items: center; gap: 13px}
-.note > svg {width: 46px; stroke-width: 2}
-#trial .target {width: 36px; overflow: visible}
-#trial .arrow {display: none}
-#trial.reached .arrow {display: inline; animation: hit 260ms cubic-bezier(.16, 1, .3, 1)}
-@keyframes hit {from {transform: translate(9px, -10px); opacity: 0} to {transform: translate(0); opacity: 1}}
 .line {border-top: 1px solid var(--rule); transition: padding-bottom .3s var(--settle)}
 .line[open] {padding-bottom: 16px; transition-duration: .42s}
 .line summary {padding-block: 12px; font-weight: 550; gap: 12px}
@@ -315,11 +301,6 @@ body:has(#preferences:popover-open) button {transition: none}
 .line summary:has(span)::after {margin-inline-start: 0}
 .line summary:hover {text-decoration: underline; text-underline-offset: 3px}
 .line p + p {margin-top: 10px}
-#lookup {flex-wrap: wrap; margin: 16px 0 6px}
-#actor {width: 90px; padding-block: 3px}
-#assignment:not(:empty) {display: block; margin-block: 12px}
-.trace {padding: 15px; background: var(--soft); border-radius: 7px}
-.trace button {background: var(--paper)}
 
 /* Disclosures unfold and fold; without these features they open instantly. */
 details::details-content {
@@ -397,8 +378,6 @@ details[open]::details-content {
 .evidence .line summary {font-size: .95rem; padding-block: 10px}
 .evidence .line p {font-size: .93rem}
 .evidence button.link {padding: 2px 0; text-decoration: underline; text-underline-offset: 3px}
-.where {display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .93rem}
-.where b {font-weight: 600}
 #changes {margin: 6px 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--rule)}
 .pr {display: grid; gap: 3px; padding-block: 9px; border-bottom: 1px solid var(--rule)}
 .pr-head {display: flex; align-items: center; justify-content: space-between; gap: 10px}
@@ -514,15 +493,6 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
 .link-list li {display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--control); align-items: center; gap: 6px}
 .link-list li input {margin: 0}
 .link-list > button {margin-left: -4px}
-#trial .dialog-head {margin-bottom: 6px}
-#rows {max-height: 34dvh; overflow-y: auto; border-block: 1px solid var(--rule); overscroll-behavior: contain}
-#rows button {
-  display: flex; gap: 10px; width: 100%; justify-content: flex-start; text-align: left; border: 0; border-radius: 0;
-  padding: 10px 7px; font-size: .95rem; font-weight: 550; line-height: 1.32;
-}
-#rows button:focus-visible {outline-offset: -3px}
-#rows button[aria-pressed="true"] {background: var(--hover)}
-#rows small {margin-left: auto}
 #suggestions p {font-weight: 550; user-select: all}
 
 @media (min-width: 680px) {
@@ -555,22 +525,17 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
 }
 @media (max-width: 420px) {
   h1 {font-size: 1.62rem}
-  .note {gap: 10px}
-  .note > svg {width: 38px}
   .hypothesis {gap: 9px}
   .hypothesis .target {width: 28px; margin-top: -1px}
   [role="tablist"] {gap: 14px}
   .variant h2 {gap: 7px}
   .decision button.link {padding-inline: 2px}
-  .sample button, td {font-size: .93rem}
+  td {font-size: .93rem}
   .evidence {margin-left: 34px}
   .evidence .line summary, .checkpoint {gap: 7px}
   .checkpoint > .dot {margin-left: -3px}
   .link-list li {grid-template-columns: minmax(0, 1fr) var(--control)}
   .link-list .link-url {grid-row: 2}
-}
-@media (max-width: 355px) {
-  .sample button {padding-inline: 6px}
 }
 @media (min-height: 521px) {
   body {height: 100dvh}

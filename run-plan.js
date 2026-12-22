@@ -118,19 +118,20 @@ function pullRequests({changes, approved}) {
   }
 }
 
-function preparation({plan, run, rehearsal}) {
+function preparation({run, rehearsal}) {
   const total = run.changes.length
   const merged = run.changes.filter(change => ['merged', 'deployed'].includes(change.status)).length
-  $('#build-copy').textContent = run.issue && !run.automatic ? run.issue
-    : !run.approved ? 'Copilot proposes this plan. Nothing is built until you approve it.'
-    : run.merged ? `All ${total} PRs merged with enrollment off.`
+  const every = total === 2 ? 'Both PRs' : `All ${total} PRs`
+  const copy = run.issue && !run.automatic ? run.issue
+    : !run.approved ? ''
+    : run.merged ? `${every} merged with enrollment off.`
     : `${merged} of ${total} PRs merged. Enrollment stays off.`
-  $('#surface').textContent = plan?.surface ?? ''
-  $('#audience').textContent = plan?.audience ?? ''
+  $('#build-copy').textContent = copy
+  $('#build-copy').hidden = !copy
   pullRequests(run)
   $('#verify-copy').textContent = run.ready ? 'The deployed build passed with enrollment off.'
     : run.issue ?? (run.deployed ? 'Checking the deployed changes, flags and events.'
-      : `All ${total} PRs must deploy before the A/A check.`)
+      : `${every} must deploy before the A/A check.`)
   $('#deployments').replaceChildren(...run.changes.map(({title, status}) => {
     const item = document.createElement('li')
     item.append(title, element('span', '', status === 'merged' ? 'Waiting on deploy' : labels[status] ?? 'Not started'))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {build, footer, progress, propose, review, size, verify} from './preparation.mjs'
+import {build, footer, opening, prepareNext, progress, propose, review, size, verify} from './preparation.mjs'
 
 const plan = {
   title: 'Findings', hypothesis: 'Does a hint help?', goal: 'Open a new finding within 10 minutes.',
@@ -86,9 +86,8 @@ test('the size read flags variants too big for one experiment and ignores quoted
   assert.equal(size('Add a hint.').flag, null)
 })
 
-test('the plan proposes one PR per variant plus flag and tracking, and reuses a linked PR', () => {
-  assert.deepEqual(propose(plan).map(change => change.title),
-    ['Build B: Next 50', 'Build C: Hint', 'Flag and assignment', 'Tracking: Open a new finding within 10 minutes'])
+test('the plan proposes one PR per experimental variant and reuses a linked PR', () => {
+  assert.deepEqual(propose(plan).map(change => change.title), ['Build B: Next 50', 'Build C: Hint'])
   const linked = edit(brief => { brief.variants[1].pr = 'https://example.com/pull/7'; return brief })
   const [first] = propose(linked)
   assert.equal(first.title, 'Use linked PR for B: Next 50')
@@ -96,6 +95,19 @@ test('the plan proposes one PR per variant plus flag and tracking, and reuses a 
   const run = progress({plan, round: 1, phase: 'draft', release: null, rehearsal: null})
   assert.equal(run.approved, false)
   assert.equal(run.automatic, false)
-  assert.deepEqual(run.changes.map(change => change.status), ['planned', 'planned', 'planned', 'planned'])
+  assert.deepEqual(run.changes.map(change => change.status), ['planned', 'planned'])
   assert.deepEqual(progress({plan: null, round: 1, phase: 'draft', release: null}).changes, [])
+})
+
+test('the variant PRs carry the flag and tracking, so a broken setup blocks them and ships with them', () => {
+  const start = {round: 2, candidate: build(plan), prs: opening(plan), reviews: null, deployed: {designs: {}}}
+  const step = release => prepareNext({release, plan})[0].release
+  const broken = step(step({...start, candidate: {...start.candidate, events: {...start.candidate.events, open: 'click'}}}))
+  assert.deepEqual(broken.prs.map(pr => pr.status), ['blocked', 'blocked'])
+  const run = progress({plan, round: 2, phase: 'draft', release: broken})
+  assert.match(run.changes[0].detail, /tracking is missing/)
+  let release = start
+  while (!release.prs.every(pr => pr.status === 'deployed')) release = step(release)
+  assert.deepEqual(release.deployed.assignment, start.candidate.assignment)
+  assert.deepEqual(release.deployed.events, start.candidate.events)
 })

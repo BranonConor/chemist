@@ -4,7 +4,6 @@ import {focusPlan, showPlan} from './run-plan.js'
 const $ = selector => document.querySelector(selector)
 const tabs = [...document.querySelectorAll('[role="tab"]')]
 const cards = [...document.querySelectorAll('.variant')]
-const firstSeen = new Map()
 const briefFields = ['title', 'hypothesis', 'goal', 'audience', 'surface']
 const variantFields = ['name', 'description', 'image', 'pr']
 const linkLimit = 8
@@ -183,7 +182,7 @@ function decision() {
   const copy = {
     build: run.issue ? ['Build on hold', run.issue]
       : large.length ? ['Review the build plan', `${names(large)} ${large.length > 1 ? 'look' : 'looks'} too big for one experiment. Check the smaller option before you approve.`]
-      : ['Review the build plan', `Approve to let Copilot open ${plural(run.changes.length, 'PR')} with enrollment off.`],
+      : ['Review the build plan', `Approve to let Copilot build ${names(run.changes.map(change => change.id))} with enrollment off.`],
     working: run.stage === 'build'
       ? ['Building the changes', 'PRs move on their own. Nothing is needed from you yet.']
       : ['Verifying the build', 'Checking the deployment before anyone joins.'],
@@ -273,10 +272,6 @@ function variants() {
   }
 }
 
-function previews(value) {
-  return JSON.stringify(value.designs.map(design => design.preview))
-}
-
 function render(next) {
   if (state && (next.revision < state.revision ||
     (next.revision === state.revision && (!next.run.issue || next.run.issue === state.run.issue)))) return
@@ -302,11 +297,6 @@ function render(next) {
   }
   results()
   decision()
-  if (!previous || previous.percent !== state.percent || previous.round !== state.round ||
-      previews(previous) !== previews(state)) {
-    firstSeen.clear()
-  }
-  if ($('#allocation').open && !state.run.automatic) trace()
   if (!previous || previous.phase !== state.phase) {
     showTab(state.phase === 'draft' ? 'designs' : 'results')
   }
@@ -500,114 +490,10 @@ $('#copy').onclick = async () => {
   }
 }
 
-async function trace() {
-  const number = $('#actor').valueAsNumber
-  const revision = state.revision
-  $('.trace').hidden = true
-  $('#assignment').textContent = ''
-  if (!$('#actor').checkValidity()) return
-  try {
-    const row = await request('/participant', {number})
-    if (revision !== state.revision || number !== $('#actor').valueAsNumber) return
-    const now = row.included ? `${row.current}, ${row.name}` : `A, ${row.name}, excluded`
-    $('#assignment').textContent = `${row.actor} · 3%: ${row.pilot ?? 'out'} · 30%: ${row.expanded ?? 'out'} · Now: ${now}`
-    if (!row.button) return
-    $('#actor-hint').textContent = row.hint ?? ''
-    $('#actor-hint').hidden = !row.hint
-    $('#actor-button').textContent = row.button
-    $('#actor-button').onclick = () => preview(row.current, $('#actor-button'))
-    $('.trace').hidden = false
-  } catch (error) {
-    $('#assignment').textContent = error.message
-  }
-}
-$('#allocation').ontoggle = () => {
-  if ($('#allocation').open) trace()
-}
-$('#actor').oninput = () => {
-  firstSeen.delete($('#actor-button'))
-  $('.trace').hidden = true
-  $('#assignment').textContent = ''
-}
-$('#lookup').onsubmit = event => {
-  event.preventDefault()
-  trace()
-}
-
-// Start the clock on the first visible sample, not when results load.
-const observer = new IntersectionObserver(entries => {
-  for (const entry of entries) {
-    if (entry.isIntersecting && !document.hidden && !firstSeen.has(entry.target)) {
-      firstSeen.set(entry.target, performance.now())
-    }
-  }
-})
-function observe() {
-  observer.disconnect()
-  if (!document.hidden) observer.observe($('#actor-button'))
-}
-document.addEventListener('visibilitychange', observe)
-
-function preview(arm, button) {
-  const trial = $('#trial')
-  const openedAt = firstSeen.get(button) ?? performance.now()
-  const elapsed = () => Math.round(performance.now() - openedAt)
-  const clicked = elapsed()
-  const events = [[0, 'view', arm ?? 'A']]
-  if (arm) events.push([0, 'exposure', arm])
-  events.push([clicked, 'click'])
-  trial.classList.remove('reached')
-  $('#trial-title').textContent = `${arm ? `Design ${arm}` : 'Outside the pilot'} · Preview`
-  $('#trial-message').textContent = '50 more findings loaded. Open a new one to try the goal.'
-  $('#trial-detail').textContent = ''
-  const rows = $('#rows')
-  const packages = ['acorn', 'semver', 'debug', 'express', 'lodash', 'axios']
-  rows.replaceChildren()
-  let reached = false
-  for (let id = 49; id <= 100; id++) {
-    const pkg = packages[id % packages.length]
-    const row = element('button', `#${id} · ${pkg}`)
-    row.append(element('small', id > 50 ? 'New' : 'Already loaded'))
-    row.setAttribute('aria-pressed', 'false')
-    row.onclick = async () => {
-      for (const item of rows.children) item.setAttribute('aria-pressed', String(item === row))
-      $('#trial-detail').textContent = `Finding #${id} · ${pkg} dependency in example/service-${id}.`
-      const ms = elapsed()
-      const visit = [...events, [ms, 'open', id]]
-      if (arm && id > 50 && ms <= 600_000) visit.push([ms, 'outcome', id, arm])
-      try {
-        const receipt = await request('/preview', {arm, events: visit})
-        if (!row.isConnected || !trial.open) return
-        if (!receipt.ok) throw new Error('Preview events could not be attributed.')
-        reached ||= receipt.opened
-        if (row.getAttribute('aria-pressed') !== 'true') return
-        trial.classList.toggle('reached', receipt.viewed && reached)
-        $('#trial-message').textContent = !receipt.viewed ? 'Outside the test. This open is not counted as A.'
-          : reached ? 'Goal met. One viewer, one qualifying open, even if you open more.'
-          : id <= 50 ? 'Already on the first page. Try finding #51 or later.'
-          : 'This open is outside the 10-minute window.'
-      } catch (error) {
-        if (row.isConnected) {
-          trial.classList.remove('reached')
-          $('#trial-message').textContent = error.message
-        }
-      }
-    }
-    rows.append(row)
-  }
-  const loaded = elapsed()
-  for (let id = 51; id <= 100; id++) events.push([loaded, 'loaded', id, loaded - clicked])
-  trial.showModal()
-  rows.scrollTop = 0
-  rows.children[2].focus({preventScroll: true})
-  events.push([elapsed(), 'focus', 51])
-}
-
 const updates = new EventSource('/events')
 updates.onmessage = event => {
   $('#connection').hidden = true
   render(JSON.parse(event.data))
-  observe()
 }
 updates.onerror = () => {
   $('#connection').textContent = 'Reconnecting to Chemist. Reopen the canvas if this persists.'

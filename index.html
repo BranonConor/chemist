@@ -156,22 +156,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             <strong>Build<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
           </button>
           <div id="build" class="evidence">
-            <p id="build-copy"></p>
-            <p class="where"><span class="muted">Where it lives</span> <b id="surface"></b></p>
+            <p id="build-copy" hidden></p>
             <ol id="changes" aria-label="Pull requests"></ol>
-            <details class="line" id="allocation">
-              <summary>How assignment works</summary>
-              <p>Audience: <span id="audience"></span>. Try B first (33%), then C (50% of the rest).
-                Two misses give A. A failed lookup shows A without counting a viewer.</p>
-              <form id="lookup">
-                <label for="actor">Participant number</label>
-                <input id="actor" type="number" min="1" max="3000" value="3" required>
-                <button type="submit">Trace</button>
-              </form>
-              <p class="muted">Try 3 for B, 17 for a later arrival or 201 for the control.</p>
-              <output id="assignment" for="actor"></output>
-              <div class="sample trace" hidden><span id="actor-hint"></span><button id="actor-button" aria-describedby="assignment actor-hint" aria-haspopup="dialog"></button></div>
-            </details>
           </div>
         </li>
         <li>
@@ -422,16 +408,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Save details</button></div>
       </div>
     </form>
-  </dialog>
-  <dialog id="trial" aria-labelledby="trial-title">
-    <div class="dialog-head"><h2 id="trial-title"></h2><button type="button" class="icon" data-close aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></div>
-    <div class="note">
-      <svg class="target" viewBox="0 0 52 52" aria-hidden="true"><use href="#bullseye"/><use class="arrow" href="#dart"/></svg>
-      <p id="trial-message" role="status"></p>
-    </div>
-    <div id="rows" role="group" aria-label="Sample findings"></div>
-    <p id="trial-detail"></p>
-    <p class="muted">Preview only. Clicks and keyboard focus alone don’t count.</p>
   </dialog>
   <dialog id="shortcut" aria-labelledby="shortcut-title">
     <div class="dialog-head"><h2 id="shortcut-title">Decide in Copilot</h2><button type="button" class="icon" data-close aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></div>

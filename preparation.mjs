@@ -28,35 +28,21 @@ export function size(description = '') {
   return {size: medium.test(text) ? 'Medium' : 'Small', flag: null, alternative: null}
 }
 
-function shorten(text, max = 48) {
-  if (text.length <= max) return text.replace(/[.\s]+$/, '')
-  const cut = text.slice(0, max - 1)
-  const space = cut.lastIndexOf(' ')
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, '')}…`
-}
-
-const kinds = {
-  variant: v => v.pr
-    ? 'Reuse the linked PR. Copilot reviews it against the brief before merging.'
-    : 'Copilot writes this variant behind the experiment flag.',
-  flag: () => 'Keep each person in the same group as the pilot grows.',
-  tracking: goal => `Count each viewer once and record: ${goal}`,
-}
+// Shared work each variant PR carries: the flag and assignment, and the success
+// tracking. Verify still checks both; they just aren't PRs of their own.
+const shared = ['assignment', 'events']
 
 // The plan is derived from the brief alone, so the same brief always proposes
-// the same PRs. A needs nothing built: it's what's live today.
+// the same PRs: one per experimental variant. A needs nothing built.
 export function propose(plan) {
-  const variants = plan.variants.filter(v => v.id !== 'A').map(v => ({
+  return plan.variants.filter(v => v.id !== 'A').map(v => ({
     id: v.id, kind: 'variant', linked: v.pr ?? null,
     title: v.pr ? `Use linked PR for ${v.id}: ${v.name}` : `Build ${v.id}: ${v.name}`,
-    detail: kinds.variant(v), ...size(v.description),
+    detail: v.pr
+      ? 'Reuse the linked PR. Copilot reviews it against the brief, then adds the flag and tracking.'
+      : 'Copilot writes this variant behind the experiment flag, with its tracking.',
+    ...size(v.description),
   }))
-  const quiet = {linked: null, size: null, flag: null, alternative: null}
-  return [
-    ...variants,
-    {id: 'assignment', kind: 'flag', title: 'Flag and assignment', detail: kinds.flag(), ...quiet},
-    {id: 'events', kind: 'tracking', title: `Tracking: ${shorten(plan.goal)}`, detail: kinds.tracking(plan.goal), ...quiet},
-  ]
 }
 
 export function build(plan) {
@@ -174,12 +160,6 @@ function piece(artifact, id) {
   return arms.includes(id) ? artifact.designs?.[id] : artifact[id]
 }
 
-// Exactly one failing check per odd round, always on tracking, so the honest
-// failure-then-fix path is visible and tests stay deterministic.
-function flaky(round) {
-  return round % 2 === 1 ? 'events' : null
-}
-
 // A saved rehearsal by itself (including one from an earlier format) cannot
 // authorize a pilot. Every PR must match this round's reviewed, deployed copy.
 export function progress({plan, round, phase, release, rehearsal}) {
@@ -192,14 +172,18 @@ export function progress({plan, round, phase, release, rehearsal}) {
   const changes = propose(plan).map(change => {
     const pr = live?.prs.find(item => item.id === change.id)
     const status = pr ? pr.status : live ? 'missing' : 'planned'
-    const check = live?.reviews?.find(item => item.id === change.id)
+    const check = [change.id, ...shared].map(id => live?.reviews?.find(item => item.id === id))
+      .find(item => item && item.ok !== true)
     return {
       ...change, status, fixed: pr?.fixed === true, waiting: waiting(status, change.linked),
-      detail: check && check.ok !== true ? check.detail : change.detail,
+      detail: check ? check.detail : change.detail,
     }
   })
-  const merged = changes.every(item => ['merged', 'deployed'].includes(item.status))
-  const deployed = changes.every(item => item.status === 'deployed')
+  // A build saved before round 7 may still hold separate flag and tracking PRs.
+  // They stay hidden, but the build isn't done until they are.
+  const hidden = live?.prs.filter(pr => !changes.some(item => item.id === pr.id)) ?? []
+  const merged = [...changes, ...hidden].every(item => ['merged', 'deployed'].includes(item.status))
+  const deployed = [...changes, ...hidden].every(item => item.status === 'deployed')
   const reviewed = changes.some(item => ['checks', 'failed', 'merged', 'deployed'].includes(item.status))
   let issue = null
   if (legacy) {
@@ -208,9 +192,9 @@ export function progress({plan, round, phase, release, rehearsal}) {
     const passed = Array.isArray(live.reviews) &&
       reviewIds.every(id => live.reviews.find(item => item.id === id)?.ok === true)
     if (live.round !== round || !same(live.candidate, build(plan)) ||
-        changes.some(item => !statuses.includes(item.status))) {
+        [...changes, ...hidden].some(item => !statuses.includes(item.status))) {
       issue = 'The build no longer matches this brief.'
-    } else if (changes.some(item => item.status === 'blocked') || (reviewed && !passed)) {
+    } else if ([...changes, ...hidden].some(item => item.status === 'blocked') || (reviewed && !passed)) {
       issue = 'Not all changes passed review.'
     } else if (changes.some(item => item.status === 'deployed' &&
         !same(piece(live.deployed, item.id), piece(live.candidate, item.id))) ||
@@ -243,6 +227,14 @@ function noun(id) {
   return `the ${id} PR`
 }
 
+// Exactly one failing check per odd round, on the first variant Copilot writes,
+// so the honest failure-then-fix path is visible and tests stay deterministic.
+function flaky(round, plan) {
+  if (round % 2 === 0) return null
+  const variants = plan.variants.filter(v => v.id !== 'A')
+  return (variants.find(v => !v.pr) ?? variants[0])?.id ?? null
+}
+
 function describe(moves, from, to, verb, single = verb) {
   const ids = moves.filter(move => move.from === from && move.to === to).map(move => move.id)
   if (!ids.length) return null
@@ -267,16 +259,20 @@ export function prepareNext({release, plan}) {
     if (drafting) {
       if (status === 'draft') status = 'review'
     } else if (status === 'review') {
-      status = reviews.find(item => item.id === pr.id)?.ok === true ? 'checks' : 'blocked'
+      // A variant PR carries the flag and tracking, so their reviews gate it too.
+      const ids = arms.includes(pr.id) ? [pr.id, ...shared] : [pr.id]
+      status = ids.every(id => reviews.find(item => item.id === id)?.ok === true) ? 'checks' : 'blocked'
     } else if (status === 'checks') {
-      status = pr.id === flaky(release.round) && !pr.fixed ? 'failed' : 'merged'
+      status = pr.id === flaky(release.round, plan) && !pr.fixed ? 'failed' : 'merged'
     } else if (status === 'failed') {
       status = 'checks'
       fixed = true
     } else if (status === 'merged') {
       status = 'deployed'
-      if (arms.includes(pr.id)) deployed.designs[pr.id] = candidate.designs[pr.id]
-      else deployed[pr.id] = candidate[pr.id]
+      if (arms.includes(pr.id)) {
+        deployed.designs[pr.id] = candidate.designs[pr.id]
+        for (const id of shared) deployed[id] = candidate[id]
+      } else deployed[pr.id] = candidate[pr.id]
     }
     if (status !== pr.status) moves.push({id: pr.id, from: pr.status, to: status})
     return fixed ? {...pr, status, fixed} : {...pr, status}

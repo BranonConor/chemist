@@ -64,9 +64,9 @@ test('an approved plan opens, merges and deploys each PR with no owner steps unt
   assert.deepEqual(await result, ready)
   assert.deepEqual([...new Set(stages)], ['build', 'verify', 'launch'])
   assert.deepEqual([...statuses].sort(), ['checks', 'deployed', 'draft', 'failed', 'merged', 'review'])
-  assert.equal(ready.run.changes.find(item => item.id === 'events').fixed, true)
-  assert.ok(ready.history.some(entry => entry.label.includes('Checks failed on the tracking PR')))
-  assert.ok(ready.history.some(entry => entry.label.includes('Copilot pushed a fix to the tracking PR')))
+  assert.deepEqual(ready.run.changes.map(item => [item.id, item.fixed]), [['B', true], ['C', false]])
+  assert.ok(ready.history.some(entry => entry.label.includes('Checks failed on the B PR')))
+  assert.ok(ready.history.some(entry => entry.label.includes('Copilot pushed a fix to the B PR')))
   assert.deepEqual(ready.designs.map(design => design.stage), ['live', 'flag', 'flag'])
   assert.equal(ready.choices[0].action, 'start')
   assert.ok(ready.rehearsal.checks.every(check => check.ok))
@@ -323,8 +323,6 @@ test('the plan gate shows the proposed PRs and size reads, and builds nothing be
   assert.deepEqual(draft.run.changes.map(change => [change.title, change.status, change.size]), [
     ['Build B: New label', 'planned', 'Small'],
     ['Build C: Added hint', 'planned', 'Small'],
-    ['Flag and assignment', 'planned', null],
-    ['Tracking: Open a newly loaded finding within 10 minutes…', 'planned', null],
   ])
   assert.deepEqual(draft.choices.map(choice => choice.label), ['Approve plan'])
   t.mock.timers.tick(10000)
@@ -344,7 +342,6 @@ test('the plan gate shows the proposed PRs and size reads, and builds nothing be
   assert.equal(approved.history.at(-1).label, 'Approved the build plan')
   assert.deepEqual(approved.run.changes.map(change => [change.status, change.waiting]), [
     ['draft', 'Waiting on Copilot'], ['review', 'Waiting on code owners'],
-    ['draft', 'Waiting on Copilot'], ['draft', 'Waiting on Copilot'],
   ])
   assert.equal(finishPreparation(t, lab).designs.find(design => design.id === 'C').pr, variants[1].pr)
 })
