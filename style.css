@@ -54,10 +54,8 @@ body {
 }
 .bar, .tabbar, .decision {justify-content: space-between}
 header, footer {position: relative; z-index: 2; flex: none; background: var(--paper)}
-header {padding-block: 10px}
-/* The paper behind the ink masks scrolling content along the header. */
-.paper-edge {position: absolute; inset: calc(100% - 2px) 0 auto; pointer-events: none}
-#work, #connection {padding-block: 40px 24px}
+header {padding-block: 10px; border-bottom: 1px solid var(--rule)}
+#work, #connection {padding-block: 24px}
 svg {fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; flex: none}
 .ink {position: absolute}
 h1, h2, p {margin: 0}
@@ -203,7 +201,7 @@ body:has(#preferences:popover-open) button {transition: none}
 [data-appearance="dark"] #character img {filter: invert(1)}
 [data-appearance="dark"] .kid {filter: invert(1)}
 
-#work {flex: 1; scroll-padding-block: 40px 24px}
+#work {flex: 1; scroll-padding-block: 24px}
 /* Both page sections share one heading, so spacing and type do the sectioning. */
 .section {margin-top: 32px; scroll-margin-top: 4px}
 .section-head {display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px}
