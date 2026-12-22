@@ -4,12 +4,12 @@ import {focusPlan, showPlan} from './run-plan.js'
 const $ = selector => document.querySelector(selector)
 const tabs = [...document.querySelectorAll('[role="tab"]')]
 const cards = [...document.querySelectorAll('.variant')]
-const samples = [...document.querySelectorAll('[data-preview]')]
 const firstSeen = new Map()
 const briefFields = ['title', 'hypothesis', 'goal', 'audience', 'surface']
-const variantFields = ['name', 'description', 'reference', 'pr']
-const stages = {live: 'Live today', described: 'Described', preview: 'Preview', flag: 'Live behind flag'}
-const captions = {live: 'Live', preview: 'PR preview', flag: 'Live'}
+const variantFields = ['name', 'description', 'image', 'pr']
+const linkLimit = 8
+// Mirrors lab.mjs: a bare raster file name from this experiment's assets folder.
+const imageFile = /^[a-z0-9][\w-]*(?:\.[\w-]+)*\.(png|jpe?g|gif|webp)$/i
 let state
 let saving = false
 let asking = false
@@ -125,12 +125,7 @@ function results() {
   $('#report').hidden = !state.draft
   $('#copied').textContent = ''
   if (reportURL) URL.revokeObjectURL(reportURL)
-  if (!result) {
-    $('#empty-copy').textContent = state.run.ready
-      ? 'The pilot is ready for your approval. Previews and rehearsal visits don’t count.'
-      : 'Results begin when you approve the 3% pilot. Build and verification visits stay separate.'
-    return
-  }
+  if (!result) return
   const viewers = result.arms.reduce((sum, row) => sum + row.viewers, 0)
   $('#cohort').textContent = `${state.expanded ? '30% rollout' : '3% pilot'} · ${result.enrolled} enrolled`
   $('#explanation').textContent = `${viewers} viewers. ${state.expanded ? 'The pilot is included, not added again.' : 'Each viewer counts once.'}`
@@ -145,23 +140,6 @@ function results() {
     $('#cleanup-title').hidden = !state.cleanup.length
     $('#cleanup').replaceChildren(...cleanupDrafts(state.cleanup))
   }
-}
-
-function history() {
-  const rows = state.history.slice().reverse().map(entry => {
-    const row = element('li', entry.label)
-    const stamp = new Date(entry.at).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
-    row.append(element('small', `Round ${entry.round} · ${entry.source} · ${stamp}`))
-    if (entry.draft) {
-      const details = document.createElement('details')
-      details.append(element('summary', 'Read drafts'), element('pre', entry.draft), ...cleanupDrafts(entry.cleanup ?? []))
-      row.append(details)
-    }
-    return row
-  })
-  $('#timeline').replaceChildren(...(rows.length ? rows : [element('li', 'No decisions yet.')]))
-  $('#say').textContent = state.choices.map(choice => `“${choice.prompt}”`).join(' or ') || '“Chemist, how is the build going?”'
-  $('#suggestions').replaceChildren(...state.choices.map(choice => element('p', choice.prompt)))
 }
 
 function buttons() {
@@ -215,7 +193,7 @@ function decision() {
     stop: last?.healthy && !run.issue
       ? [held ? `Holding at ${percent}%` : 'Ready to wrap up', 'Stop enrollment and save the findings and cleanup drafts.']
       : ['Rollout on hold', run.issue ?? 'Review the failed checks in Results. You can stop now.'],
-    repeat: ['Enrollment off', 'A new round keeps these drafts in History.'],
+    repeat: ['Enrollment off', 'A new round keeps these drafts with the experiment.'],
   }
   const [title, reason] = copy[next?.action ?? 'working']
   $('#next').textContent = title
@@ -235,58 +213,63 @@ function decision() {
   $('#hold').hidden = !hold
   if (hold) $('#hold').setAttribute('aria-label', hold.label)
   $('#stop').setAttribute('aria-label', 'Stop and draft findings')
+  $('#suggestions').replaceChildren(...state.choices.map(choice => element('p', choice.prompt)))
   buttons()
 }
 
-function image(url) {
-  return /^https:[^?#]+\.(png|jpe?g|gif|webp|avif|svg)([?#]|$)/i.test(url ?? '')
+function host(url) {
+  return new URL(url).hostname.replace(/^www\./, '')
 }
 
-function referenceLabel(url) {
-  const {hostname, pathname} = new URL(url)
-  if (/(^|\.)figma\.com$/i.test(hostname)) return 'Figma design'
-  if (/storybook|chromatic/i.test(hostname + pathname)) return 'Storybook story'
-  if (image(url)) return 'Screenshot'
-  return `Reference on ${hostname.replace(/^www\./, '')}`
+function reference({label, url}, icon = 'chain') {
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.target = '_blank'
+  anchor.rel = 'noopener noreferrer'
+  anchor.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><use href="#${icon}"/></svg>`
+  anchor.append(element('span', label || host(url)))
+  anchor.insertAdjacentHTML('beforeend', '<span class="sr">, opens in a new tab</span><svg class="away" viewBox="0 0 12 12" aria-hidden="true"><use href="#away"/></svg>')
+  const item = document.createElement('li')
+  item.append(anchor)
+  return item
 }
 
-// Cards grow with the run: description and reference, then the PR preview,
-// then the variant live behind its flag. A is live from the start.
+// Every card has the same three parts: a badge, one picture and its links.
+// A's links point at today's code; B and C link their design resources.
 function variants() {
   for (const card of cards) {
     const design = state.designs.find(item => item.id === card.dataset.arm)
     card.hidden = !design
     if (!design) continue
-    card.dataset.stage = design.stage
     card.querySelector('.name').textContent = design.name
-    card.querySelector('.chip').textContent = stages[design.stage]
-    card.querySelector('.description').textContent = design.description
-    const reference = card.querySelector('.reference')
-    reference.hidden = !design.reference
-    if (design.reference) {
-      reference.href = design.reference
-      reference.textContent = referenceLabel(design.reference)
+    const picture = card.querySelector('.shot img')
+    const placeholder = card.querySelector('.placeholder')
+    const src = !design.image ? '' : /^https:/i.test(design.image) ? design.image : `/assets/${encodeURIComponent(design.image)}`
+    picture.alt = design.description
+    placeholder.querySelector('.caption').textContent = design.description
+    if (picture.dataset.src !== src) {
+      picture.dataset.src = src
+      picture.hidden = !src
+      placeholder.hidden = Boolean(src)
+      placeholder.querySelector('strong').textContent = 'No image yet'
+      picture.onerror = () => {
+        picture.hidden = true
+        placeholder.hidden = false
+        placeholder.querySelector('strong').textContent = 'Image unavailable'
+      }
+      if (src) picture.src = src
+      else picture.removeAttribute('src')
     }
-    const pr = card.querySelector('.pr')
-    pr.hidden = !design.pr
-    if (design.pr) pr.href = design.pr
-    card.querySelector('.links').hidden = !design.reference && !design.pr
-    const thumb = card.querySelector('.thumb')
-    const picture = thumb.querySelector('img')
-    thumb.hidden = !image(design.reference)
-    if (!thumb.hidden && picture.getAttribute('src') !== design.reference) {
-      thumb.href = design.reference
-      picture.onerror = () => { thumb.hidden = true }
-      picture.src = design.reference
-    }
-    const specimen = card.querySelector('.specimen')
-    specimen.hidden = !design.preview || design.stage === 'described'
-    if (specimen.hidden) continue
-    specimen.querySelector('figcaption').textContent = captions[design.stage]
-    const hint = specimen.querySelector('.sample > span')
-    hint.textContent = design.preview.hint ?? ''
-    hint.hidden = !design.preview.hint
-    specimen.querySelector('[data-preview]').textContent = design.preview.button
+    // Rebuild the list only when it changes, so a focused link keeps focus.
+    const list = card.querySelector('.refs')
+    const key = JSON.stringify([design.links, design.pr])
+    if (list.dataset.key === key) continue
+    list.dataset.key = key
+    const items = design.links.map(item => reference(item))
+    if (design.pr) items.push(reference({label: 'Linked PR', url: design.pr}, 'pull'))
+    if (!items.length) items.push(element('li', 'No links yet'))
+    list.replaceChildren(...items)
+    list.classList.toggle('none', !design.links.length && !design.pr)
   }
 }
 
@@ -310,8 +293,6 @@ function render(next) {
   $('#hypothesis').textContent = state.plan?.hypothesis ?? ''
   $('#edit').hidden = empty || state.phase !== 'draft'
   variants()
-  $('#earlier').hidden = !state.previousRehearsal
-  if (state.previousRehearsal) checks('#earlier-checks', state.previousRehearsal.checks)
   if (state.run.merged && state.rehearsal) $('#proof-label').textContent = checks('#proof', state.rehearsal.checks)
   showPlan(state, previous)
   if (!previous) {
@@ -320,7 +301,6 @@ function render(next) {
     document.documentElement.dataset.settled = ''
   }
   results()
-  history()
   decision()
   if (!previous || previous.percent !== state.percent || previous.round !== state.round ||
       previews(previous) !== previews(state)) {
@@ -383,13 +363,78 @@ function field(name) {
   return $('#brief').elements.namedItem(name)
 }
 
+function linkRows(arm) {
+  return $(`.link-list[data-arm="${arm}"] ul`)
+}
+
+function numberLinks(arm) {
+  const rows = [...linkRows(arm).children]
+  rows.forEach((row, index) => {
+    row.querySelector('.link-label').setAttribute('aria-label', `${arm} link ${index + 1} label`)
+    row.querySelector('.link-url').setAttribute('aria-label', `${arm} link ${index + 1} URL`)
+    const remove = row.querySelector('button')
+    remove.setAttribute('aria-label', `Remove ${arm} link ${index + 1}`)
+    remove.title = 'Remove link'
+  })
+  linkRows(arm).hidden = !rows.length
+  linkRows(arm).nextElementSibling.hidden = rows.length >= linkLimit
+}
+
+function addLink(arm, {label = '', url = ''} = {}) {
+  const row = $('#link-row').content.firstElementChild.cloneNode(true)
+  row.querySelector('.link-label').value = label
+  row.querySelector('.link-url').value = url
+  linkRows(arm).append(row)
+  numberLinks(arm)
+  return row
+}
+
+for (const group of document.querySelectorAll('.link-list')) {
+  const arm = group.dataset.arm
+  const add = group.querySelector(':scope > button')
+  add.onclick = () => addLink(arm).querySelector('.link-label').focus()
+  linkRows(arm).onclick = event => {
+    const row = event.target.closest('button')?.closest('li')
+    if (!row) return
+    const next = row.nextElementSibling ?? row.previousElementSibling
+    row.remove()
+    numberLinks(arm)
+    ;(next?.querySelector('button') ?? add).focus()
+  }
+}
+
+function linksFor(arm) {
+  const links = [...linkRows(arm).children].map(row => ({
+    label: row.querySelector('.link-label').value.replace(/\s+/g, ' ').trim(),
+    url: row.querySelector('.link-url').value.trim(),
+  })).filter(item => item.url).map(({label, url}) => label ? {label, url} : {url})
+  return links.length ? links : null
+}
+
+// Typed links must be http(s); images are https or a file from the assets folder.
+function validate(target) {
+  if (target.matches('[name$=".image"]')) {
+    const value = target.value.trim()
+    target.setCustomValidity(!value || /^https:\/\/\S+$/i.test(value) || imageFile.test(value) ? ''
+      : 'Enter an https image link, or a .png, .jpg, .gif or .webp file name.')
+  } else if (target.matches('li')) {
+    const url = target.querySelector('.link-url')
+    url.setCustomValidity(target.querySelector('.link-label').value.trim() && !url.value.trim()
+      ? 'Add a link, or remove this row.' : '')
+  } else if (target.type === 'url') target.setCustomValidity('')
+}
+
 function fillBrief() {
   for (const key of briefFields) field(key).value = state.plan[key]
   for (const variant of state.plan.variants) {
     for (const key of variantFields) {
       if (field(`${variant.id}.${key}`)) field(`${variant.id}.${key}`).value = variant[key] ?? ''
     }
+    linkRows(variant.id).replaceChildren()
+    for (const item of variant.links ?? []) addLink(variant.id, item)
+    numberLinks(variant.id)
   }
+  for (const input of $('#brief').querySelectorAll('[name$=".image"]')) validate(input)
   editRevision = state.revision
 }
 
@@ -399,20 +444,21 @@ $('#edit').onclick = () => {
   $('#edit-error').textContent = ''
   $('#editor').showModal()
 }
-for (const input of $('#brief').querySelectorAll('[type="url"]')) {
-  input.oninput = () => input.setCustomValidity('')
-  input.oninvalid = () => {
-    if (input.validity.typeMismatch || input.validity.patternMismatch) input.setCustomValidity('Enter an http or https link.')
+$('#brief').addEventListener('input', event => validate(event.target.closest('li') ?? event.target))
+$('#brief').addEventListener('invalid', event => {
+  const input = event.target
+  if (input.type === 'url' && (input.validity.typeMismatch || input.validity.patternMismatch)) {
+    input.setCustomValidity('Enter an http or https link.')
   }
-}
+}, true)
 $('#brief').onsubmit = event => {
   event.preventDefault()
   const value = name => field(name).value.replace(/\s+/g, ' ').trim()
   const patch = Object.fromEntries(briefFields.map(key => [key, value(key)]))
-  patch.variants = state.plan.variants.map(({id}) => id === 'A' ? {id, description: value('A.description')} : {
-    id, name: value(`${id}.name`), description: value(`${id}.description`),
-    reference: value(`${id}.reference`) || null, pr: value(`${id}.pr`) || null,
-  })
+  patch.variants = state.plan.variants.map(({id}) => ({
+    id, ...(id === 'A' ? {} : {name: value(`${id}.name`)}), description: value(`${id}.description`),
+    image: value(`${id}.image`) || null, links: linksFor(id), ...(id === 'A' ? {} : {pr: value(`${id}.pr`) || null}),
+  }))
   apply('edit', editRevision, patch)
 }
 
@@ -437,7 +483,7 @@ $('#chat').onclick = async () => {
     render(result.state)
     $('#feedback').textContent = result.changed ? 'Decision saved from Copilot.' : 'No decision recorded.'
   } catch (error) {
-    problem(`${error.message} You can also type the prompt in History.`)
+    problem(`${error.message} You can also type your decision in chat.`)
   } finally {
     asking = false
     buttons()
@@ -498,10 +544,9 @@ const observer = new IntersectionObserver(entries => {
 })
 function observe() {
   observer.disconnect()
-  if (!document.hidden) for (const button of [...samples, $('#actor-button')]) observer.observe(button)
+  if (!document.hidden) observer.observe($('#actor-button'))
 }
 document.addEventListener('visibilitychange', observe)
-for (const sample of samples) sample.onclick = () => preview(sample.dataset.preview, sample)
 
 function preview(arm, button) {
   const trial = $('#trial')

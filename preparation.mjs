@@ -60,8 +60,9 @@ export function propose(plan) {
 }
 
 export function build(plan) {
+  // `reference` is the first link, so builds saved before links existed still verify.
   const designs = Object.fromEntries(plan.variants.map(v => [v.id, {
-    name: v.name, description: v.description, reference: v.reference ?? null, pr: v.pr ?? null,
+    name: v.name, description: v.description, reference: v.links?.[0]?.url ?? null, pr: v.pr ?? null,
     preview: v.preview ? {button: v.preview.button, hint: v.preview.hint ?? null} : null,
   }]))
   const brief = Object.fromEntries(briefFields.map(key => [key, plan[key]]))

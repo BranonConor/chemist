@@ -134,7 +134,7 @@ body:has(#preferences:popover-open) button {transition: none}
 #preferences .motion:has(:disabled) {color: var(--muted); cursor: auto}
 #preferences p:not(:empty) {margin: 0 0 7px; font-size: .9rem}
 
-.lead {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-block: 4px 12px}
+.lead {display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 12px}
 .hypothesis {display: flex; align-items: flex-start; gap: 11px; margin-top: 8px}
 #start {display: grid; gap: 10px; margin-top: 8px; max-width: 72ch}
 .example {
@@ -199,7 +199,7 @@ body:has(#preferences:popover-open) button {transition: none}
 
 #work {flex: 1; padding-bottom: 8px; scroll-padding-block: 8px}
 /* Both page sections share one heading, so spacing and type do the sectioning. */
-.section {margin-top: 20px; scroll-margin-top: 4px}
+.section {margin-top: 32px; scroll-margin-top: 4px}
 .section-head {display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px}
 .section-head h2 {font-size: 1.18rem; line-height: 1.3; font-weight: 650; letter-spacing: -.02em}
 .section-head .muted {white-space: nowrap}
@@ -233,30 +233,43 @@ body:has(#preferences:popover-open) button {transition: none}
 .variant + .variant {border-top: 1px solid var(--rule)}
 .variant .head {display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px}
 .variant h2 {display: flex; align-items: center; gap: 10px; min-width: 0; font-size: .97rem; font-weight: 600}
-.variant .description {font-size: .93rem; text-wrap: pretty}
-.links {display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: .88rem}
-:is(.links, .pr-meta) a::after {content: "↗" / ""; margin-left: 3px; font-weight: 400}
-.thumb img {
-  display: block; width: 100%; max-height: 168px; object-fit: cover; object-position: top;
-  border: 1px solid var(--rule); border-radius: 6px; background: var(--soft);
+/* Control and Experimental wear the same sketched pill; only the word changes. */
+.pill {
+  position: relative; display: inline-grid; place-items: center; flex: none; min-height: 22px; padding: 0 10px;
+  font-size: var(--control-text); font-weight: 600; line-height: 1; white-space: nowrap;
 }
-.specimen {
-  display: grid; gap: 10px; margin: 2px 0 0; padding: 10px 12px 14px;
-  border: 1px dashed color-mix(in srgb, var(--rule) 60%, var(--muted)); border-radius: 8px;
+.pill svg {position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 1.3; overflow: visible}
+.variant:not(:first-child) .pill svg {rotate: -1deg}
+.shot {position: relative; margin: 0; aspect-ratio: 16 / 10; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--soft)}
+.shot img {display: block; width: 100%; height: 100%; object-fit: contain}
+.placeholder {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; padding: 14px 18px; color: var(--muted); text-align: center; background: var(--paper);
 }
-.specimen figcaption {color: var(--muted); font-size: var(--control-text); font-weight: 600}
+.placeholder[hidden] {display: none}
+.placeholder .frame {position: absolute; inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); stroke-width: 1.2; opacity: .7}
+.placeholder svg:not(.frame) {width: 40px; height: 29px; margin-bottom: 4px}
+.placeholder strong {color: var(--ink); font-size: .91rem; font-weight: 600}
+.placeholder .caption {
+  max-width: 34ch; font-size: .86rem; line-height: 1.35;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.refs {display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: .91rem}
+.refs.none {color: var(--muted)}
+.refs a {
+  display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; font-weight: 550; text-decoration: none;
+}
+.refs a span:not(.sr) {min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.refs a:hover span {text-decoration: underline; text-underline-offset: 3px}
+.refs svg {width: 14px; height: 14px; color: var(--muted)}
+.refs .away {width: 10px; height: 10px; margin-left: -1px}
+.pr-meta a::after {content: "↗" / ""; margin-left: 3px; font-weight: 400}
 .chip {
   display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 20px; padding: 0 8px;
   border: 1px solid var(--rule); border-radius: 999px; color: var(--muted);
   font-size: var(--control-text); font-weight: 600; line-height: 18px; white-space: nowrap;
 }
-.variant[data-stage="described"] .chip {border-style: dashed}
-.variant:is([data-stage="live"], [data-stage="flag"]) .chip, .chip[data-tone="done"] {
-  color: var(--ink); border-color: color-mix(in srgb, var(--ink) 40%, var(--rule));
-}
-.variant:is([data-stage="live"], [data-stage="flag"]) .chip::before {
-  content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
-}
+.chip[data-tone="done"] {color: var(--ink); border-color: color-mix(in srgb, var(--ink) 40%, var(--rule))}
 .chip[data-tone="danger"] {color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--rule))}
 .chip.turn {animation: turn 360ms var(--settle)}
 .letter {
@@ -270,7 +283,7 @@ body:has(#preferences:popover-open) button {transition: none}
 :is(.variants, tbody) > :nth-child(2) .letter::after {transform: rotate(5deg)}
 :is(.variants, tbody) > :nth-child(3) .letter::after {transform: rotate(-2deg)}
 .letter svg {display: none; position: absolute; left: -10px; top: -5px; width: 18px; rotate: -45deg}
-/* The whole card wakes the doodle, not just its preview. */
+/* The whole card wakes the doodle, not just its links. */
 .variant:is(:hover, :focus-within) .letter svg {display: block; animation: flick 170ms ease-out}
 @keyframes flick {from {scale: .5; translate: 2px 2px} to {scale: 1; translate: 0 0}}
 .sample {display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; font-size: .91rem}
@@ -319,12 +332,12 @@ details[open]::details-content {
   transition-duration: .42s, .3s, .42s, .42s;
 }
 
-#round, .checkpoint span {font-variant-numeric: tabular-nums}
+#round, .checkpoint .status {font-variant-numeric: tabular-nums}
 #steps, #deployments {margin: 4px 0 0; list-style: none; padding: 0}
 #steps {margin-top: 0}
 #steps > li {position: relative}
 #steps > li:not(:last-child)::before {
-  content: ""; position: absolute; inset: 38px auto -6px 12px; border-left: 1px dashed var(--rule);
+  content: ""; position: absolute; inset: 37px auto -7px 13px; border-left: 1px dashed var(--rule);
   z-index: 1; pointer-events: none;
 }
 #steps > li:has([data-mark="done"])::before {border-color: var(--muted); border-left-style: solid}
@@ -333,39 +346,44 @@ details[open]::details-content {
   border: 0; border-radius: 8px; background: transparent;
   font-size: 1rem; line-height: 1.32; text-align: left; justify-content: flex-start;
 }
-.checkpoint > svg {width: 25px; height: 25px; overflow: visible}
-.checkpoint strong {font-weight: 600}
-.checkpoint span {margin-left: auto; font-weight: 450; font-size: .91rem; text-align: end; color: var(--muted)}
+/* Unlocked steps share the A/B/C carbon ring; its top and bottom vertices sit on the connector. */
+.badge {position: relative; display: grid; place-items: center; flex: none; width: 27px; height: 27px}
+.badge svg {grid-area: 1 / 1; overflow: visible}
+.badge .ring {width: 27px; height: 27px; rotate: -2deg}
+#steps > li:nth-child(even) .ring {rotate: 2deg}
+.badge .glyph {width: 27px; height: 27px}
+.checkpoint[data-mark="locked"] .ring {display: none}
+.checkpoint[data-mark="locked"] .glyph {width: 25px; height: 25px}
+.badge .flick {display: none; position: absolute; left: -9px; top: -5px; width: 16px; rotate: -45deg}
+.checkpoint strong {position: relative; font-weight: 600}
+.checkpoint strong svg {display: none; position: absolute; left: -2px; bottom: -4px; width: calc(100% + 3px); height: 6px}
+.checkpoint .status {margin-left: auto; font-weight: 450; font-size: .91rem; text-align: end; color: var(--muted)}
 .checkpoint:not(:disabled)::after {
   content: ""; width: 6px; height: 6px; flex: none; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg); margin: -3px 4px 0 0;
 }
 .checkpoint[aria-expanded="true"]::after {transform: rotate(225deg); translate: 0 3px}
 .checkpoint:hover {background: transparent}
-.checkpoint:enabled:hover strong {text-decoration: underline; text-underline-offset: 3px}
+/* Unlocked rows answer hover with the tab underline and the card's ring flick. */
+.checkpoint:enabled:is(:hover, :focus-visible) strong svg {display: block; animation: scribble 230ms var(--settle)}
+.checkpoint:enabled:is(:hover, :focus-visible) .flick {display: block; animation: flick 170ms ease-out}
 .checkpoint:active:enabled {background: var(--soft)}
 .checkpoint:disabled {color: var(--muted); opacity: 1; cursor: default}
 .checkpoint:disabled strong {font-weight: 480}
-.checkpoint[data-mark="now"] span {color: var(--ink); font-weight: 550}
-.checkpoint[data-mark="done"] svg {animation: scribble 240ms cubic-bezier(.16, 1, .3, 1)}
-.checkpoint[data-mark="blocked"] :is(svg, span) {color: var(--danger)}
-/* The one step that's live gets a small ink dot that breathes. */
-.checkpoint > .dot {display: none; width: 14px; height: 14px; margin-left: -8px; overflow: visible; animation: none}
+.checkpoint[data-mark="now"] .status {color: var(--ink); font-weight: 550}
+.checkpoint[data-mark="done"] .glyph {animation: scribble 240ms var(--settle)}
+.checkpoint[data-mark="blocked"] :is(.badge, .status) {color: var(--danger)}
+/* The one live step gets an ink blob in a sketched halo; only the halo breathes. */
+.checkpoint > .dot {display: none; width: 10px; height: 10px; margin-left: -5px; overflow: visible}
 .checkpoint[data-mark="now"] > .dot {display: block}
-.dot .core {fill: currentColor; stroke: none; filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent))}
-.dot .halo {
-  fill: color-mix(in srgb, var(--ink) 9%, transparent); stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1.2;
-  transform-box: fill-box; transform-origin: center; scale: .86;
+.dot .core {fill: currentColor; stroke: none}
+.dot .halo {stroke-width: .9; opacity: .6; transform-box: fill-box; transform-origin: center}
+.checkpoint[data-mark="now"] .halo {animation: breathe 2.4s ease-in-out infinite}
+@keyframes breathe {
+  0%, 100% {scale: .86; opacity: .35}
+  50% {scale: 1.08; opacity: .75}
 }
-.checkpoint[data-mark="now"] .halo {animation: glow 2.4s ease-in-out infinite}
-.checkpoint[data-mark="now"] .core {animation: breathe 2.4s ease-in-out infinite}
-@keyframes glow {
-  0%, 100% {scale: .62; opacity: .9}
-  60% {scale: 1.16; opacity: 0}
-  61% {scale: .62; opacity: 0}
-}
-@keyframes breathe {50% {filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ink) 70%, transparent))}}
-.evidence {margin-left: 35px; padding: 0 0 12px; overflow: clip; overflow-clip-margin: 8px}
+.evidence {margin-left: 37px; padding: 0 0 12px; overflow: clip; overflow-clip-margin: 8px}
 .evidence[hidden] {height: 0; padding-bottom: 0; opacity: 0; translate: 0 -4px}
 :root[data-settled] .evidence {
   transition: height .3s var(--settle), padding-bottom .3s var(--settle), opacity .2s ease-out,
@@ -395,7 +413,7 @@ details[open]::details-content {
 #deployments {margin-bottom: 10px}
 #deployments li {display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-block: 4px; font-size: .95rem}
 #deployments span {text-align: right; font-size: .91rem; color: var(--muted)}
-#empty, #comparison, #history {padding-block: 16px}
+#empty, #comparison {padding-block: 16px}
 #empty {display: flex; align-items: flex-start; gap: 16px}
 #empty svg {overflow: visible}
 .fizz {animation: fizz 560ms step-end backwards}
@@ -406,14 +424,7 @@ details[open]::details-content {
   58% {transform: translate(1px, -2px)}
   100% {transform: translate(0)}
 }
-#history p {margin-block: 6px}
-#timeline, .checks {padding: 0; list-style: none; margin: 0}
-#timeline {margin-block: 12px 23px}
-#timeline li {border-bottom: 1px solid var(--rule); padding-block: 13px}
-#timeline small {display: block; margin-top: 3px}
-#timeline details {margin-top: 7px}
-#timeline summary {text-decoration: underline; text-underline-offset: 3px}
-#timeline pre {white-space: pre-wrap; font: inherit; font-size: .93rem}
+.checks {padding: 0; list-style: none; margin: 0}
 .checks li {padding: 10px 0 10px 25px; position: relative}
 .checks li::before {content: "✓"; position: absolute; left: 0; font-weight: 650}
 .checks .failed::before {content: "!"; color: var(--danger)}
@@ -430,7 +441,7 @@ tbody .letter {width: 27px; height: 27px; font-size: .92rem}
 #draft {margin-block: 10px; font-family: var(--font-mono, ui-monospace, monospace); font-size: .9rem}
 #report .buttons {gap: 12px}
 #cleanup-title {margin-block: 20px 8px}
-#cleanup p, #timeline details p {user-select: text; font-size: .95rem}
+#cleanup p {user-select: text; font-size: .95rem}
 
 footer {flex: none; border-top: 1px solid var(--rule); background: var(--paper)}
 footer .wrap {padding-block: 16px}
@@ -497,6 +508,12 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
 #brief legend .letter {width: 24px; height: 24px; font-size: .82rem}
 #brief fieldset:nth-of-type(2) .letter::after {transform: rotate(5deg)}
 #brief fieldset:nth-of-type(3) .letter::after {transform: rotate(-2deg)}
+.link-list p {display: block; margin-block: 12px 4px; font-size: .9rem; font-weight: 550}
+.link-list p small {margin-left: 4px; font-weight: 450}
+.link-list ul {display: grid; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none}
+.link-list li {display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--control); align-items: center; gap: 6px}
+.link-list li input {margin: 0}
+.link-list > button {margin-left: -4px}
 #trial .dialog-head {margin-bottom: 6px}
 #rows {max-height: 34dvh; overflow-y: auto; border-block: 1px solid var(--rule); overscroll-behavior: contain}
 #rows button {
@@ -509,8 +526,7 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
 #suggestions p {font-weight: 550; user-select: all}
 
 @media (min-width: 680px) {
-  .lead {margin-block: 4px 16px}
-  .section {margin-top: 24px}
+  .section {margin-top: 36px}
   h1 {font-size: 2.12rem}
   #character {width: 106px; height: 106px}
   .hypothesis p {max-width: 60ch}
@@ -533,9 +549,11 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .buttons:has(#hold:not([hidden])) #chat span,
   .buttons:has(#stop:not([hidden])) #chat span {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
   .buttons:has(#hold:not([hidden])) #chat, .buttons:has(#stop:not([hidden])) #chat {width: var(--control); padding: 0}
+  /* Without NanoKid the goal takes the whole column and wraps freely. */
+  .lead > div {flex: 1 1 auto; min-width: 0}
+  .hypothesis p {flex: 1; min-width: 0; max-width: none; text-wrap: pretty; overflow-wrap: anywhere}
 }
 @media (max-width: 420px) {
-  .lead {margin-top: 6px}
   h1 {font-size: 1.62rem}
   .note {gap: 10px}
   .note > svg {width: 38px}
@@ -545,9 +563,11 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .variant h2 {gap: 7px}
   .decision button.link {padding-inline: 2px}
   .sample button, td {font-size: .93rem}
-  .evidence {margin-left: 32px}
+  .evidence {margin-left: 34px}
   .evidence .line summary, .checkpoint {gap: 7px}
-  .checkpoint > .dot {margin-left: -5px}
+  .checkpoint > .dot {margin-left: -3px}
+  .link-list li {grid-template-columns: minmax(0, 1fr) var(--control)}
+  .link-list .link-url {grid-row: 2}
 }
 @media (max-width: 355px) {
   .sample button {padding-inline: 6px}

@@ -1,8 +1,9 @@
 import {once} from 'node:events'
-import {readFileSync} from 'node:fs'
+import {lstatSync, readFileSync} from 'node:fs'
 import {createServer} from 'node:http'
+import {join} from 'node:path'
 import {replay} from './engine.mjs'
-import {LabError} from './lab.mjs'
+import {imageFile, LabError} from './lab.mjs'
 
 const assets = new Map([
   ['/', 'index.html'], ['/app.js', 'app.js'], ['/style.css', 'style.css'],
@@ -10,6 +11,23 @@ const assets = new Map([
   ...['figure', 'figure-reverse', 'figure-icon', 'molecule', 'wave', 'idle', 'ring'].map(name => [`/${name}.svg`, `${name}.svg`]),
 ])
 const mime = {svg: 'image/svg+xml', css: 'text/css', html: 'text/html', js: 'text/javascript'}
+const pictures = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp'}
+
+// Serves a variant's local screenshot. The name must be a bare raster file in this
+// experiment's assets folder: no folders, encoded characters, links or SVG.
+function picture(lab, url) {
+  const name = url.startsWith('/assets/') ? url.slice('/assets/'.length) : null
+  const match = name === null ? null : imageFile.exec(name)
+  if (!match || !lab.assetDirectory) return null
+  const path = join(lab.assetDirectory, name)
+  try {
+    if (!lstatSync(path).isFile()) return null
+    return {type: pictures[match[1].toLowerCase()], data: readFileSync(path)}
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+    throw error
+  }
+}
 
 function json(response, data, status = 200) {
   response.writeHead(status, {'Content-Type': 'application/json; charset=utf-8'})
@@ -70,6 +88,12 @@ export async function startServer(lab, select) {
           }
           res.writeHead(200, {'Content-Type': `${mime[file.split('.').at(-1)]}; charset=utf-8`})
           return res.end(data)
+        }
+        if (req.url.startsWith('/assets/')) {
+          const image = picture(lab, req.url)
+          if (!image) return json(res, {error: 'Unknown Chemist image.'}, 404)
+          res.writeHead(200, {'Content-Type': image.type})
+          return res.end(image.data)
         }
         if (req.url === '/state') return json(res, view(lab.read()))
         if (req.url === '/events') {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
+import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
@@ -348,7 +349,7 @@ test('the plan gate shows the proposed PRs and size reads, and builds nothing be
   assert.equal(finishPreparation(t, lab).designs.find(design => design.id === 'C').pr, variants[1].pr)
 })
 
-test('a new experiment starts empty, is drafted from chat and only accepts http links', async t => {
+test('a new experiment starts empty, is drafted from chat and only accepts http links and safe images', async t => {
   const {lab} = fixture(t, {id: 'checkout-copy'})
   const empty = lab.read()
   assert.equal(empty.plan, null)
@@ -360,13 +361,18 @@ test('a new experiment starts empty, is drafted from chat and only accepts http 
   const brief = {
     title: 'Checkout copy', hypothesis: 'Does a clearer total reduce drop-off?', goal: 'Complete checkout within a day.',
     surface: 'Checkout summary', variants: [
-      {id: 'A', description: 'Today’s summary.'},
+      {id: 'A', description: 'Today’s summary.', image: 'summary-today.png',
+        links: [{label: 'Summary component', url: 'https://github.com/acme/shop/blob/main/summary.tsx'}]},
       {id: 'B', name: 'Total first', description: 'Show the total above the line items.'},
       {id: 'C', name: 'Savings', description: 'Add a savings line.', reference: 'https://example.com/c.png'},
     ],
   }
+  const many = Array.from({length: 9}, (_, i) => ({url: `https://example.com/${i}`}))
   for (const [id, key, value] of [['C', 'reference', 'javascript:alert(1)'], ['B', 'pr', 'ftp://example.com/1'],
-    ['A', 'reference', 'https://example.com/a.png']]) {
+    ['A', 'pr', 'https://github.com/acme/shop/pull/1'], ['B', 'links', [{url: 'javascript:alert(1)'}]],
+    ['B', 'links', [{url: 'https://example.com', note: 'x'}]], ['B', 'links', many], ['B', 'links', 'https://example.com'],
+    ['A', 'image', 'http://example.com/a.png'], ['B', 'image', '../secret.png'], ['B', 'image', 'shots/b.png'],
+    ['B', 'image', 'sketch.svg'], ['C', 'image', 'javascript:alert(1)']]) {
     const variants = brief.variants.map(item => item.id === id ? {...item, [key]: value} : item)
     assert.throws(() => lab.apply({revision: 0, action: 'edit', patch: {...brief, variants}}, 'Chat'))
   }
@@ -374,5 +380,81 @@ test('a new experiment starts empty, is drafted from chat and only accepts http 
   assert.equal(drafted.history.at(-1).label, 'Drafted the brief')
   assert.equal(drafted.plan.audience, 'Staff')
   assert.equal(drafted.plan.variants[0].name, 'Current')
+  assert.deepEqual(drafted.designs.map(design => [design.image, design.links]), [
+    ['summary-today.png', [{label: 'Summary component', url: 'https://github.com/acme/shop/blob/main/summary.tsx'}]],
+    [null, []],
+    ['https://example.com/c.png', [{url: 'https://example.com/c.png'}]],
+  ])
+  assert.equal(Object.hasOwn(drafted.plan.variants[2], 'reference'), false)
   assert.deepEqual(drafted.choices.map(choice => choice.label), ['Approve plan'])
+})
+
+test('a saved reference reads as links and an image, keeps its build verified and is only rewritten on the next change', t => {
+  const {lab, file, reopen} = fixture(t, {id: 'checkout-copy'})
+  lab.apply({revision: 0, action: 'edit', patch: {
+    title: 'Checkout copy', hypothesis: 'Does a clearer total reduce drop-off?', goal: 'Complete checkout within a day.',
+    surface: 'Checkout summary', variants: [
+      {id: 'A', description: 'Today’s summary.'},
+      {id: 'B', name: 'Total first', description: 'Show the total above the line items.', links: [{url: 'https://figma.com/file/b'}]},
+      {id: 'C', name: 'Savings', description: 'Add a savings line.', image: 'https://example.com/c.png', links: [{url: 'https://example.com/c.png'}]},
+    ],
+  }}, 'Chat')
+  prepare(t, lab)
+  const old = JSON.parse(readFileSync(file, 'utf8'))
+  for (const variant of old.plan.variants.slice(1)) {
+    variant.reference = variant.links[0].url
+    delete variant.links
+    delete variant.image
+  }
+  const text = JSON.stringify(old, null, 2)
+  writeFileSync(file, text)
+  const reopened = reopen()
+  const state = reopened.read()
+  assert.deepEqual(state.designs.slice(1).map(design => [design.image, design.links]), [
+    [null, [{url: 'https://figma.com/file/b'}]],
+    ['https://example.com/c.png', [{url: 'https://example.com/c.png'}]],
+  ])
+  assert.equal(state.run.ready, true)
+  assert.equal(state.choices[0].action, 'start')
+  assert.equal(readFileSync(file, 'utf8'), text)
+  reopened.apply({revision: state.revision, action: 'start'}, 'Canvas')
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual(saved.plan.variants.map(variant => Object.hasOwn(variant, 'reference')), [false, false, false])
+  assert.deepEqual(saved.plan.variants[2].links, [{url: 'https://example.com/c.png'}])
+})
+
+test('the image route serves only bare raster files from this experiment’s assets folder', async t => {
+  const {lab} = fixture(t, {id: 'checkout-copy'})
+  const outside = join(lab.assetDirectory, '..', '..', 'secret.png')
+  mkdirSync(lab.assetDirectory, {recursive: true})
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  writeFileSync(join(lab.assetDirectory, 'shot.png'), png)
+  writeFileSync(join(lab.assetDirectory, 'vector.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  writeFileSync(outside, png)
+  symlinkSync(outside, join(lab.assetDirectory, 'link.png'))
+  const host = await startServer(lab, null)
+  try {
+    const {port} = new URL(host.url)
+    const fetchRaw = path => new Promise((resolve, reject) => {
+      get({host: '127.0.0.1', port, path}, res => {
+        const chunks = []
+        res.on('data', chunk => chunks.push(chunk))
+        res.on('end', () => resolve({status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks)}))
+      }).on('error', reject)
+    })
+    const ok = await fetchRaw('/assets/shot.png')
+    assert.equal(ok.status, 200)
+    assert.equal(ok.headers['content-type'], 'image/png')
+    assert.equal(ok.headers['x-content-type-options'], 'nosniff')
+    assert.deepEqual(ok.body, png)
+    for (const path of ['/assets/../../secret.png', '/assets/..%2F..%2Fsecret.png', '/assets/%2e%2e/secret.png',
+      '/assets/..\\..\\secret.png', '/assets/checkout-copy/shot.png', '/assets/vector.svg', '/assets/link.png',
+      '/assets/missing.png', '/assets/shot.png?x=1', '/assets/.png']) {
+      assert.equal((await fetchRaw(path)).status, 404, path)
+    }
+  } finally {
+    await host.close()
+    rmSync(join(lab.assetDirectory, '..'), {recursive: true})
+    unlinkSync(outside)
+  }
 })

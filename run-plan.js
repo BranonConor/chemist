@@ -127,7 +127,6 @@ function preparation({plan, run, rehearsal}) {
     : `${merged} of ${total} PRs merged. Enrollment stays off.`
   $('#surface').textContent = plan?.surface ?? ''
   $('#audience').textContent = plan?.audience ?? ''
-  $('#goal').textContent = plan?.goal ?? ''
   pullRequests(run)
   $('#verify-copy').textContent = run.ready ? 'The deployed build passed with enrollment off.'
     : run.issue ?? (run.deployed ? 'Checking the deployed changes, flags and events.'
@@ -186,8 +185,9 @@ export function showPlan(state, previous) {
     const blocked = selected && (run.issue || (id === 'monitor' && !health))
     const mark = blocked || missing ? 'blocked' : locked ? 'locked' : selected && !done ? 'now' : 'done'
     button.dataset.mark = mark
-    button.querySelector('use').setAttribute('href', `#step-${mark}`)
-    button.querySelector('span').textContent = missing ? 'No verified build' : blocked ? 'On hold' : status[id]
+    // Unlocked steps sit in a carbon ring; a locked step keeps its padlock.
+    button.querySelector('.glyph use').setAttribute('href', mark === 'locked' ? '#step-locked' : `#mark-${mark}`)
+    button.querySelector('.status').textContent = missing ? 'No verified build' : blocked ? 'On hold' : status[id]
     if (selected) button.setAttribute('aria-current', 'step')
     else button.removeAttribute('aria-current')
     button.disabled = locked

@@ -7,8 +7,12 @@ import {arms, briefFields, build, footer, opening, prepareNext, progress} from '
 export const experimentPattern = '^[a-z][a-z0-9-]{0,39}$'
 export const limits = {
   title: 64, hypothesis: 180, goal: 160, audience: 40, surface: 80,
-  name: 32, description: 140, url: 300, button: 40, hint: 68,
+  name: 32, description: 140, url: 300, button: 40, hint: 68, linkLabel: 60, links: 8,
 }
+// Local screenshots live in assets/<experiment>/ next to the saved run. Only
+// bare raster file names are allowed so a path can never leave that folder.
+export const imageFile = /^[a-z0-9][\w-]*(?:\.[\w-]+)*\.(png|jpe?g|gif|webp)$/i
+const imageLink = /^https:\/\/[^?#]+\.(?:png|jpe?g|gif|webp)(?:[?#].*)?$/i
 const names = {
   title: 'the title', hypothesis: 'the experiment goal', goal: 'the success metric',
   audience: 'the audience', surface: 'where it lives',
@@ -114,7 +118,47 @@ function sample(value, id) {
   return preview
 }
 
-const variantKeys = ['id', 'name', 'description', 'reference', 'pr', 'preview']
+function picture(value, id) {
+  const text = line(value, `${id}’s image`, limits.url)
+  if (imageFile.test(text)) return text
+  let url = null
+  try {
+    url = new URL(text)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+  }
+  if (url?.protocol !== 'https:') {
+    throw new LabError(`Enter ${id}’s image as an https link or a .png, .jpg, .gif or .webp file in the assets folder.`)
+  }
+  return text
+}
+
+function linkList(value, id) {
+  if (!Array.isArray(value) || value.length > limits.links) throw new LabError(`List up to ${limits.links} links for ${id}.`)
+  return value.map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some(key => !['label', 'url'].includes(key))) {
+      throw new LabError(`Give each of ${id}’s links a URL and an optional label.`)
+    }
+    const result = {}
+    if (!blank(item.label)) result.label = line(item.label, `${id}’s link label`, limits.linkLabel)
+    result.url = link(item.url, `${id}’s link`)
+    return result
+  })
+}
+
+// Briefs used to hold one reference link. It becomes the first link, and the
+// image too when it points at a picture. Callers that still send it keep working.
+function migrated(variant) {
+  if (!variant || typeof variant !== 'object' || blank(variant.reference)) return variant
+  const {reference, ...rest} = variant
+  const links = Array.isArray(rest.links) ? rest.links : []
+  rest.links = links.some(item => item?.url === reference) ? links : [{url: reference}, ...links]
+  if (blank(rest.image) && typeof reference === 'string' && imageLink.test(reference)) rest.image = reference
+  return rest
+}
+
+const variantKeys = ['id', 'name', 'description', 'image', 'links', 'reference', 'pr', 'preview']
+const optional = ['image', 'links', 'reference', 'pr', 'preview']
 
 function validatePlan(input) {
   if (!input || typeof input !== 'object') throw new LabError('Describe the experiment in chat first.')
@@ -124,16 +168,21 @@ function validatePlan(input) {
       input.variants.some((variant, i) => variant?.id !== arms[i] || Object.keys(variant).some(key => !variantKeys.includes(key)))) {
     throw new LabError('List variants A, B and C in order.')
   }
-  plan.variants = input.variants.map(variant => {
+  plan.variants = input.variants.map(original => {
+    const variant = migrated(original)
     const {id} = variant
-    if (id === 'A' && ((!blank(variant.name) && variant.name !== 'Current') || !blank(variant.reference) || !blank(variant.pr))) {
-      throw new LabError('A is the current design. Only its description can change.')
+    if (id === 'A' && ((!blank(variant.name) && variant.name !== 'Current') || !blank(variant.pr))) {
+      throw new LabError('A is what’s live today. Keep its name and leave its PR empty.')
     }
     const result = {
       id, name: id === 'A' ? 'Current' : line(variant.name, `${id}’s name`, limits.name),
       description: line(variant.description, `${id}’s description`, limits.description),
     }
-    if (!blank(variant.reference)) result.reference = link(variant.reference, `${id}’s reference`)
+    if (!blank(variant.image)) result.image = picture(variant.image, id)
+    if (!blank(variant.links)) {
+      const links = linkList(variant.links, id)
+      if (links.length) result.links = links
+    }
     if (!blank(variant.pr)) result.pr = link(variant.pr, `${id}’s PR`)
     if (!blank(variant.preview)) result.preview = sample(variant.preview, id)
     return result
@@ -172,8 +221,9 @@ function merge(plan, patch) {
         throw new LabError('Update variants A, B or C by id.')
       }
       for (const [key, value] of Object.entries(change)) {
-        if (blank(value) && ['reference', 'pr', 'preview'].includes(key)) delete target[key]
-        else target[key] = value
+        if (optional.includes(key) && (blank(value) || (key === 'links' && Array.isArray(value) && !value.length))) {
+          delete target[key]
+        } else target[key] = value
       }
     }
   }
@@ -351,7 +401,11 @@ function load(file, id) {
     return {state: initial, disk: clone(initial)}
   }
   const disk = JSON.parse(text)
-  const state = disk?.version === 1 && disk.plan ? upgrade(disk) : disk
+  let state = disk?.version === 1 && disk.plan ? upgrade(disk) : disk
+  // Like the version upgrade, moving old references into links stays in memory.
+  if (Array.isArray(state?.plan?.variants) && state.plan.variants.some(variant => !blank(variant?.reference))) {
+    state = {...state, plan: {...state.plan, variants: state.plan.variants.map(migrated)}}
+  }
   if (state?.version !== 2 || state.id !== id || !Array.isArray(state.history) ||
       state.revision !== state.history.length || !['draft', 'pilot', 'expanded', 'stopped'].includes(state.phase) ||
       (state.release && (!state.release.deployed ||
@@ -378,6 +432,8 @@ export function openLab(workspace, id) {
   const file = join(directory, `${id}.json`)
   // Ports change on reopen. Keep the session preference outside experiment history.
   const preferences = join(directory, '.appearance.json')
+  // Created by the agent when it saves a supplied screenshot; never created here.
+  const assetDirectory = join(directory, 'assets', id)
   let {state, disk: persisted} = load(file, id)
   let run = progress(state)
   const listeners = new Set()
@@ -396,8 +452,8 @@ export function openLab(workspace, id) {
     }
   }
 
-  // Each card shows how far its variant has come: described, previewed in a PR,
-  // then live behind the flag. A is live from the start.
+  // Stage still tracks each variant's PR for the agent; the cards only show A as
+  // the control and B and C as experiments.
   function designs() {
     if (!state.plan) return []
     return state.plan.variants.map(variant => {
@@ -407,8 +463,8 @@ export function openLab(workspace, id) {
       else if (!run.issue && change?.status === 'deployed') stage = 'flag'
       else if (!run.issue && ['review', 'checks', 'failed', 'merged'].includes(change?.status)) stage = 'preview'
       return {
-        id: variant.id, name: variant.name, description: variant.description, reference: variant.reference ?? null,
-        pr: variant.pr ?? null, preview: variant.preview ?? null, stage,
+        id: variant.id, name: variant.name, description: variant.description, image: variant.image ?? null,
+        links: variant.links ?? [], pr: variant.pr ?? null, preview: variant.preview ?? null, stage,
       }
     })
   }
@@ -529,7 +585,7 @@ export function openLab(workspace, id) {
 
   schedule()
   return {
-    read, apply, decide, ask, participant,
+    read, apply, decide, ask, participant, assetDirectory,
     readAppearance: () => loadAppearance(preferences),
     saveAppearance(input) {
       const value = appearance(input)

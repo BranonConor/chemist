@@ -34,14 +34,14 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <path id="scribble" d="M2 4.6Q19 1.5 68 1.8 44 3 24 5.4" stroke-width="2"/>
       <path id="ticks" d="M4 10 1.5 5M12 7Q12 4 13 1M19 9l3.5-4" stroke-width="2.2"/>
       <path id="cross" d="M3.6 3.8q4.4 3.9 8.8 8.5M12.3 3.5Q8 7.7 3.8 12.4" stroke-width="1.6"/>
-      <g id="step-now" stroke-width="1.9">
-        <path d="M12 2Q13 1 14 2L23 7l.2 10q0 1-1 1.5l-9 5q-.6.4-1.4-.1L3 18Q2 17 2.3 16L2 7Z"/>
-        <path d="M8 12q4-.1 9-.6l-3.5-3.3M17 11.4l-3.5 4.3"/>
+      <!-- The A/B/C carbon ring, weighted to match the 31px letters when drawn at 27px. -->
+      <g id="ring">
+        <path stroke-width="2.07" d="M15.3 1.9Q16 1.5 17 2L28 8.1Q28.8 8.6 28.7 10L28.4 22.1Q28.4 23 27.6 23.5L16.8 30Q16 30.5 15 30L3.9 23.6Q3.1 23.1 3.2 21.9L3.4 9.4Q3.4 8.6 4.3 8Z"/>
+        <path stroke-width="1.55" d="M7.8 10Q10 8.4 14.1 6.4M25.3 12.4l-.2 7.2M8.4 22.5l5.7 3.2"/>
       </g>
-      <g id="step-done" stroke-width="1.9">
-        <path d="M18 4Q9 .2 4 7C-4 21 19 31 23 15l-.1-4"/>
-        <path d="m7 12 4 5Q16 8 24 3" pathLength="1" stroke-width="2.6"/>
-      </g>
+      <path id="mark-now" d="M8.5 13q4-.1 9-.6l-3.5-3.3M17.5 12.4l-3.5 4.3" stroke-width="1.9"/>
+      <path id="mark-done" d="m8.6 13.2 2.9 3.4q2.6-4.5 6.2-8" stroke-width="2.1"/>
+      <path id="mark-blocked" d="M9.6 9.3q3.2 3 6.9 7.1M16.4 9.1q-3 3.3-6.7 7.3" stroke-width="1.9"/>
       <g id="step-locked" stroke-width="1.7">
         <path d="M8 11Q7 4 12 4q5-.4 5 6M6 11l13-.5q1 0 1 1.5l-.3 8q0 1-1 1L6 21.4Q5 21 5 20l-.3-8Q5 11 6 11Zm6.4 4v2"/>
       </g>
@@ -58,6 +58,15 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <path d="M23 29 45 6" stroke="var(--paper)" stroke-width="6"/>
         <path d="M23 29Q31 19 45 6M37 14l.3-6.3L45 1.8 44.1 8l6.4-.2-6.7 6.6Z" fill="var(--paper)"/>
       </g>
+      <path id="pill" vector-effect="non-scaling-stroke" d="M13 2Q40 1.1 67.6 1.8c6.5.2 10.4 4.1 10.3 9.2-.1 5.4-4.1 9-10.5 9.1-18.8.4-37.6.6-56.3.2C4.9 20.2 1.9 16.4 2 11 2.1 5.7 6 2.2 12.3 2.1l5.2-.5"/>
+      <path id="frame" vector-effect="non-scaling-stroke" d="M3 4.2q77-1.8 154.6-.6M156.4 2.8q1.5 47.2.2 94.6M157.6 96.3Q80 97.7 3.6 96.6M4.4 97.6Q2.6 50 3.7 3"/>
+      <g id="picture" stroke-width="1.7">
+        <path d="M31.5 5.2c2.3-.1 4 1.6 3.9 3.8-.1 2.2-1.9 3.7-4 3.6-2.1-.1-3.7-1.8-3.6-3.9.1-2 1.6-3.4 3.7-3.5Z"/>
+        <path d="M2.5 27.6 14 12.2q1.1-1.3 2.2.1l7.6 10.1 4.1-4.7q1.1-1.1 2.1.1l8.9 9.9M2 28.3q20.3-1 40.6.1"/>
+      </g>
+      <path id="chain" d="M6.8 9.2q-1.6-1.7.1-3.4l2-2q1.8-1.6 3.4 0 1.6 1.7 0 3.4l-1 1M9.2 6.8q1.6 1.7 0 3.4l-2 2q-1.8 1.6-3.4 0-1.6-1.7 0-3.4l1-1"/>
+      <path id="pull" d="M4 5.3v5.5M4 1.8c1 0 1.8.8 1.7 1.8-.1.9-.9 1.6-1.8 1.6-1-.1-1.7-.9-1.6-1.8C2.4 2.5 3.1 1.8 4 1.8Zm0 9c1 0 1.8.8 1.7 1.8-.1.9-.9 1.6-1.8 1.6-1-.1-1.7-.9-1.6-1.8.1-1 .8-1.6 1.7-1.6Zm8 0c1 0 1.8.8 1.7 1.8-.1.9-.9 1.6-1.8 1.6-1-.1-1.7-.9-1.6-1.8.1-1 .8-1.6 1.7-1.6Zm0 0V6q0-1.8-1.8-1.9H7.6m1.6-1.7L7.4 4.1l1.8 1.8"/>
+      <path id="away" d="M4.6 2.7q2.6-.2 4.8 0 .2 2.2 0 4.8M9.3 2.8 2.6 9.4"/>
     </defs>
   </svg>
 
@@ -143,8 +152,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <ol id="steps">
         <li>
           <button class="checkpoint" aria-controls="build">
-            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-now"/></svg>
-            <strong>Build</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
+            <span class="badge" aria-hidden="true"><svg class="ring" viewBox="0 0 32 32"><use href="#ring"/></svg><svg class="glyph" viewBox="0 0 26 26"><use href="#step-locked"/></svg><svg class="flick" viewBox="0 0 24 12"><use href="#ticks"/></svg></span>
+            <strong>Build<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
           </button>
           <div id="build" class="evidence">
             <p id="build-copy"></p>
@@ -163,17 +172,12 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
               <output id="assignment" for="actor"></output>
               <div class="sample trace" hidden><span id="actor-hint"></span><button id="actor-button" aria-describedby="assignment actor-hint" aria-haspopup="dialog"></button></div>
             </details>
-            <details class="line" id="events-change">
-              <summary>How tracking works</summary>
-              <p>Success: <span id="goal"></span></p>
-              <p class="muted">Each viewer counts once, even without a click. Previews and the A/A check stay out of the results.</p>
-            </details>
           </div>
         </li>
         <li>
           <button class="checkpoint" aria-controls="verify">
-            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Verify</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
+            <span class="badge" aria-hidden="true"><svg class="ring" viewBox="0 0 32 32"><use href="#ring"/></svg><svg class="glyph" viewBox="0 0 26 26"><use href="#step-locked"/></svg><svg class="flick" viewBox="0 0 24 12"><use href="#ticks"/></svg></span>
+            <strong>Verify<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
           </button>
           <div id="verify" class="evidence" hidden>
             <p id="verify-copy"></p>
@@ -187,8 +191,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         </li>
         <li>
           <button class="checkpoint" aria-controls="launch">
-            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Launch</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
+            <span class="badge" aria-hidden="true"><svg class="ring" viewBox="0 0 32 32"><use href="#ring"/></svg><svg class="glyph" viewBox="0 0 26 26"><use href="#step-locked"/></svg><svg class="flick" viewBox="0 0 24 12"><use href="#ticks"/></svg></span>
+            <strong>Launch<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
           </button>
           <div id="launch" class="evidence" hidden>
             <p id="launch-copy"></p>
@@ -197,8 +201,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         </li>
         <li>
           <button class="checkpoint" aria-controls="monitor">
-            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Monitor</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
+            <span class="badge" aria-hidden="true"><svg class="ring" viewBox="0 0 32 32"><use href="#ring"/></svg><svg class="glyph" viewBox="0 0 26 26"><use href="#step-locked"/></svg><svg class="flick" viewBox="0 0 24 12"><use href="#ticks"/></svg></span>
+            <strong>Monitor<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
           </button>
           <div id="monitor" class="evidence" hidden>
             <p id="monitor-copy"></p>
@@ -207,8 +211,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         </li>
         <li>
           <button class="checkpoint" aria-controls="conclude">
-            <svg viewBox="0 0 26 26" aria-hidden="true"><use href="#step-locked"/></svg>
-            <strong>Conclude</strong><svg class="dot" viewBox="0 0 14 14" aria-hidden="true"><path class="halo" d="M7.2 1.6c3.2.1 5.4 2.6 5.2 5.6-.2 3.1-2.9 5.3-5.9 5.1C3.4 12.1 1.5 9.6 1.7 6.7 1.9 3.8 4.3 1.5 7.2 1.6Z"/><path class="core" d="M7.1 3.6c1.9-.1 3.4 1.4 3.3 3.3-.1 2-1.7 3.3-3.6 3.2C5 10 3.7 8.6 3.8 6.8c.1-1.8 1.5-3.1 3.3-3.2Z"/></svg><span></span>
+            <span class="badge" aria-hidden="true"><svg class="ring" viewBox="0 0 32 32"><use href="#ring"/></svg><svg class="glyph" viewBox="0 0 26 26"><use href="#step-locked"/></svg><svg class="flick" viewBox="0 0 24 12"><use href="#ticks"/></svg></span>
+            <strong>Conclude<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
           </button>
           <div id="conclude" class="evidence" hidden>
             <p id="conclude-copy"></p>
@@ -226,7 +230,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <div role="tablist" aria-labelledby="resources-title">
           <button role="tab" id="show-designs" aria-controls="designs" aria-selected="true">Designs<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
           <button role="tab" id="show-results" aria-controls="results" aria-selected="false" tabindex="-1">Results<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
-          <button role="tab" id="show-history" aria-controls="history" aria-selected="false" tabindex="-1">History<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></button>
         </div>
       </div>
 
@@ -235,41 +238,50 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           <article class="variant" data-arm="A" aria-labelledby="design-a">
             <div class="head">
               <h2 id="design-a"><span class="letter">A<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
-              <span class="chip"></span>
+              <span class="pill">Control<svg viewBox="0 0 80 22" preserveAspectRatio="none" aria-hidden="true"><use href="#pill"/></svg></span>
             </div>
-            <p class="description"></p>
-            <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
-            <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-            <figure class="specimen" hidden>
-              <figcaption></figcaption>
-              <div class="sample"><span id="hint-a"></span><button data-preview="A" aria-describedby="design-a hint-a" aria-haspopup="dialog"></button></div>
+            <figure class="shot">
+              <img alt="" referrerpolicy="no-referrer" hidden>
+              <div class="placeholder">
+                <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
+                <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
+                <strong>No image yet</strong>
+                <span class="caption"></span>
+              </div>
             </figure>
+            <ul class="refs" aria-label="Code references"></ul>
           </article>
           <article class="variant" data-arm="B" aria-labelledby="design-b">
             <div class="head">
               <h2 id="design-b"><span class="letter">B<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
-              <span class="chip"></span>
+              <span class="pill">Experimental<svg viewBox="0 0 80 22" preserveAspectRatio="none" aria-hidden="true"><use href="#pill"/></svg></span>
             </div>
-            <p class="description"></p>
-            <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
-            <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-            <figure class="specimen" hidden>
-              <figcaption></figcaption>
-              <div class="sample"><span id="hint-b"></span><button data-preview="B" aria-describedby="design-b hint-b" aria-haspopup="dialog"></button></div>
+            <figure class="shot">
+              <img alt="" referrerpolicy="no-referrer" hidden>
+              <div class="placeholder">
+                <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
+                <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
+                <strong>No image yet</strong>
+                <span class="caption"></span>
+              </div>
             </figure>
+            <ul class="refs" aria-label="Design resources"></ul>
           </article>
           <article class="variant" data-arm="C" aria-labelledby="design-c">
             <div class="head">
               <h2 id="design-c"><span class="letter">C<svg viewBox="0 0 24 12" aria-hidden="true"><use href="#ticks"/></svg></span><span class="name"></span></h2>
-              <span class="chip"></span>
+              <span class="pill">Experimental<svg viewBox="0 0 80 22" preserveAspectRatio="none" aria-hidden="true"><use href="#pill"/></svg></span>
             </div>
-            <p class="description"></p>
-            <p class="links"><a class="reference" target="_blank" rel="noopener noreferrer"></a><a class="pr" target="_blank" rel="noopener noreferrer">Linked PR</a></p>
-            <a class="thumb" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-            <figure class="specimen" hidden>
-              <figcaption></figcaption>
-              <div class="sample"><span id="hint-c"></span><button data-preview="C" aria-describedby="design-c hint-c" aria-haspopup="dialog"></button></div>
+            <figure class="shot">
+              <img alt="" referrerpolicy="no-referrer" hidden>
+              <div class="placeholder">
+                <svg class="frame" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><use href="#frame"/></svg>
+                <svg viewBox="0 0 44 32" aria-hidden="true"><use href="#picture"/></svg>
+                <strong>No image yet</strong>
+                <span class="caption"></span>
+              </div>
             </figure>
+            <ul class="refs" aria-label="Design resources"></ul>
           </article>
         </div>
       </section>
@@ -287,7 +299,7 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </svg>
           <div>
             <h2>No pilot results yet</h2>
-            <p id="empty-copy"></p>
+            <p id="empty-copy">Results will pour in here once you’ve started the live experiment.</p>
           </div>
         </div>
         <div id="comparison" hidden>
@@ -322,28 +334,6 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
             </table>
           </details>
         </div>
-      </section>
-
-      <section role="tabpanel" id="history" aria-labelledby="show-history" tabindex="0" hidden>
-        <div class="note">
-          <svg viewBox="0 0 54 54" aria-hidden="true" stroke-width="2">
-            <g transform="rotate(-7 26 25)">
-              <path d="M9 5q16-1 32 0v42l-32 .8Zm4 43 1 3 31-1 .2-41L41 8M5 13l8-.3M5 22h8M5 31l8-.4M5 40h8"/>
-              <path d="m19 19 6-4 6 3 .2 7-6 3.3-6-3.7Zm12 6 5 2M18 35q7-2 16 0m-16 5 10-.6"/>
-            </g>
-          </svg>
-          <div><h2>Work and decisions</h2>
-            <p class="muted">Chat and canvas share one record. Earlier rounds keep their drafts here.</p>
-          </div>
-        </div>
-        <details class="line" id="earlier" hidden>
-          <summary>Earlier A/A rehearsal</summary>
-          <p>This check ran before the build. It can’t unlock the pilot.</p>
-          <ul class="checks" id="earlier-checks"></ul>
-        </details>
-        <ol id="timeline"></ol>
-        <h2>Try it in chat</h2>
-        <p id="say"></p>
       </section>
     </section>
   </main>
@@ -393,25 +383,38 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
         <fieldset>
           <legend><span class="letter">A</span>Current</legend>
           <label>Description<input name="A.description" maxlength="140" required></label>
+          <label>Image <small>Optional</small><input name="A.image" maxlength="300" placeholder="https://… or shot.png" aria-describedby="image-help"></label>
+          <div class="link-list" data-arm="A">
+            <p id="A-links">Code references <small>Optional, up to 8</small></p>
+            <ul aria-labelledby="A-links"></ul>
+            <button type="button" class="link">+ Add link</button>
+          </div>
         </fieldset>
         <fieldset>
           <legend><span class="letter">B</span>Variant B</legend>
           <label>Name<input name="B.name" maxlength="32" required></label>
           <label>Description<input name="B.description" maxlength="140" required></label>
-          <div class="pair">
-            <label>Reference <small>Optional</small><input name="B.reference" type="url" maxlength="300" pattern="https?://.+" placeholder="Figma, screenshot or Storybook link"></label>
-            <label>Existing PR <small>Optional</small><input name="B.pr" type="url" maxlength="300" pattern="https?://.+" placeholder="Link a PR someone already opened"></label>
+          <label>Image <small>Optional</small><input name="B.image" maxlength="300" placeholder="https://… or shot.png" aria-describedby="image-help"></label>
+          <div class="link-list" data-arm="B">
+            <p id="B-links">Design resources <small>Optional, up to 8</small></p>
+            <ul aria-labelledby="B-links"></ul>
+            <button type="button" class="link">+ Add link</button>
           </div>
+          <label>Existing PR <small>Optional</small><input name="B.pr" type="url" maxlength="300" pattern="https?://.+" placeholder="Link a PR someone already opened"></label>
         </fieldset>
         <fieldset>
           <legend><span class="letter">C</span>Variant C</legend>
           <label>Name<input name="C.name" maxlength="32" required></label>
           <label>Description<input name="C.description" maxlength="140" required></label>
-          <div class="pair">
-            <label>Reference <small>Optional</small><input name="C.reference" type="url" maxlength="300" pattern="https?://.+" placeholder="Figma, screenshot or Storybook link"></label>
-            <label>Existing PR <small>Optional</small><input name="C.pr" type="url" maxlength="300" pattern="https?://.+" placeholder="Link a PR someone already opened"></label>
+          <label>Image <small>Optional</small><input name="C.image" maxlength="300" placeholder="https://… or shot.png" aria-describedby="image-help"></label>
+          <div class="link-list" data-arm="C">
+            <p id="C-links">Design resources <small>Optional, up to 8</small></p>
+            <ul aria-labelledby="C-links"></ul>
+            <button type="button" class="link">+ Add link</button>
           </div>
+          <label>Existing PR <small>Optional</small><input name="C.pr" type="url" maxlength="300" pattern="https?://.+" placeholder="Link a PR someone already opened"></label>
         </fieldset>
+        <p class="muted" id="image-help">Images are https links, or .png, .jpg, .gif or .webp files in this experiment’s assets folder.</p>
         <p class="muted">A is what’s live today. Saving clears the build and its checks.</p>
       </div>
       <div class="dialog-foot">
@@ -436,5 +439,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
     <div id="suggestions"></div>
     <div class="buttons"><button type="button" data-close>Done</button></div>
   </dialog>
+  <template id="link-row">
+    <li><input class="link-label" maxlength="60" placeholder="Label"><input class="link-url" type="url" maxlength="300" pattern="https?://.+" placeholder="https://…"><button type="button" class="icon"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></li>
+  </template>
 </body>
 </html>
