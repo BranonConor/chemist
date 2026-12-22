@@ -423,6 +423,8 @@ function outcomes() {
 
 function decision() {
   if (!state.plan) return
+  // Announce routine progress, but keep blockers and missed handoffs visible.
+  $('#cue').classList.toggle('sr', !state.run.issue && !state.run.handoff)
   jump = null
   if (state.mode === 'live') return liveDecision()
   $('#shortcut-title').textContent = 'Decide in Copilot'

@@ -47,12 +47,12 @@ body {
   color-scheme: inherit; color: var(--ink); background: var(--paper);
 }
 .wrap {width: 100%; padding-inline: var(--pad)}
-.bar, .decision, .tabbar, .buttons, [role="tablist"], .line summary {
+.bar, .tabbar, .buttons, [role="tablist"], .line summary {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.bar, .tabbar, .decision {justify-content: space-between}
+.bar, .tabbar {justify-content: space-between}
 header, footer {position: relative; z-index: 2; flex: none; background: var(--paper)}
 header {padding-block: 10px}
 /* The paper behind the ink masks scrolling content along both edges. */
@@ -479,14 +479,12 @@ tbody .letter {width: 27px; height: 27px; font-size: .92rem}
 #cleanup-title {margin-block: 20px 8px}
 #cleanup p {user-select: text; font-size: .95rem}
 
-footer .wrap {padding-block: 16px}
-.decision {flex-wrap: wrap; gap: 8px 16px}
-.decision p {margin-top: 0}
-.cue {display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1 1 260px; min-width: 0}
+footer .wrap {padding-block: 8px 12px}
+.decision {display: flex; flex-direction: column; align-items: flex-start; gap: 4px}
+.decision p, #feedback:empty {margin-top: 0}
 #next {font-size: .98rem; line-height: 1.35}
 #reason {font-size: .86rem; line-height: 1.4}
-.cue.turn > * {animation: turn 360ms var(--settle) backwards}
-.cue.turn > * + * {animation-delay: 60ms}
+.decision.turn #step {animation: turn 360ms var(--settle) backwards}
 @keyframes turn {from {opacity: 0; translate: 0 6px}}
 #step {
   min-height: 24px; padding: 0; gap: 8px; color: var(--muted);
@@ -509,8 +507,7 @@ footer .wrap {padding-block: 16px}
   transition: --done .5s var(--settle);
 }
 .buttons {flex-wrap: wrap}
-.decision .buttons {flex: 1 0 100%; min-width: 0; justify-content: flex-end}
-#stop {margin-right: auto; min-height: var(--control)}
+#stop {min-height: var(--control)}
 /* Same compact control as its neighbours; long progress labels end in an ellipsis. */
 #primary {
   display: inline-block; max-width: 100%; height: var(--control); line-height: calc(var(--control) - 2px);
@@ -561,10 +558,6 @@ dialog .buttons {justify-content: flex-end; gap: 8px; margin-top: 14px}
   .variant:first-child {padding-left: 0}
   .variant:last-child {padding-right: 0}
   .variant + .variant {border-top: none; border-left: 1px solid var(--rule)}
-  .decision {flex-wrap: nowrap; align-items: center}
-  .cue {flex: 1 1 auto}
-  .decision .buttons {flex: none}
-  #stop {margin-right: 0}
 }
 /* One breakpoint: header buttons drop their labels and NanoKid steps aside together. */
 @media (max-width: 519px) {
