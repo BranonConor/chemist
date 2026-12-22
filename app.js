@@ -1,5 +1,5 @@
 import {setupAppearance} from './appearance.js'
-import {focusPlan, showPlan} from './run-plan.js'
+import {focusPlan, showAges, showPlan} from './run-plan.js'
 
 const $ = selector => document.querySelector(selector)
 const tabs = [...document.querySelectorAll('[role="tab"]')]
@@ -144,10 +144,12 @@ function results() {
 function buttons() {
   const busy = saving || state.run.automatic
   $('#primary').disabled = $('#stop').disabled = $('#hold').disabled = busy
+  // A live build moves with Copilot and GitHub; between decisions there's nothing to press.
+  if (state.mode === 'live' && !state.choices.length) $('#primary').disabled = true
   $('#edit').disabled = busy
   $('#brief [type=submit]').disabled = saving
   $('#chat').disabled = busy || asking
-  $('#chat span').textContent = asking ? 'Waiting…' : state.canPrompt ? 'Ask in chat' : 'Use chat'
+  $('#chat span').textContent = asking ? 'Waiting…' : state.canPrompt && state.choices.length ? 'Ask in chat' : 'Use chat'
 }
 
 // Each PR moves draft → review → checks → merged → deployed, then the A/A check runs.
@@ -173,8 +175,84 @@ function names(ids) {
   return ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : ids[0]
 }
 
+// What to type in chat when a live experiment is waiting on Copilot, not you.
+function livePrompts({run}) {
+  if (run.handoff) return [run.handoff.prompt]
+  if (!run.proposed) return ['Chemist, propose the build plan for this brief.']
+  if (run.issue) return ['Chemist, fix the build and update the canvas.']
+  if (!run.merged) return ['Chemist, how is the build going? Update the canvas.']
+  return ['Chemist, what’s left before launch?']
+}
+
+function liveDecision() {
+  const {run} = state
+  const next = state.choices[0]
+  const total = run.changes.length
+  const merged = run.changes.filter(change => change.status === 'merged').length
+  const building = run.changes.findIndex(change => change.building)
+  const planning = run.activity?.state === 'planning'
+  const silent = run.activity && run.activity.state !== 'idle' && Date.now() - Date.parse(run.activity.at) >= 15 * 60_000
+  const large = run.changes.filter(change => change.flag).map(change => change.title)
+  const working = 'Nothing is needed from you.'
+  let title, reason, label, done = null
+  if (next) {
+    title = 'Review the build plan'
+    reason = large.length
+      ? `${names(large)} ${large.length > 1 ? 'look' : 'looks'} too big for one experiment. Check the smaller option before you approve.`
+      : `Approve to let Copilot build ${plural(total, 'PR')} with enrollment off.`
+  } else if (!run.proposed) {
+    title = planning ? 'Copilot is planning the build' : 'Waiting on a build plan'
+    reason = planning ? run.activity.note ?? 'It sizes each PR before you approve anything.'
+      : 'Ask Copilot in chat to propose the PRs for this brief.'
+    label = planning ? 'Planning…' : 'Waiting on Copilot'
+    done = planning ? 0.08 : 0
+  } else if (run.handoff) {
+    title = 'Tell Copilot to start'
+    reason = run.handoff.problem ?? 'Copilot hasn’t heard about the approval yet. Use chat to send it.'
+    label = 'Plan approved'
+    done = 0
+  } else if (run.issue) {
+    title = `${run.merged ? 'Verify' : 'Build'} on hold`
+    reason = run.issue
+    label = 'On hold'
+  } else if (!run.merged) {
+    const pending = run.changes.find(change => change.status !== 'merged')
+    title = 'Copilot is building'
+    reason = silent ? 'Copilot hasn’t reported in a while. Ask in chat.'
+      : building >= 0 ? `Working on ${run.changes[building].title}. ${working}`
+      : pending?.waiting ? `${pending.waiting} for “${pending.title}”.` : `${merged} of ${plural(total, 'PR')} merged.`
+    label = building >= 0 ? `Building ${building + 1} of ${total}…` : `${merged} of ${total} merged…`
+    done = (merged + (building >= 0 ? 0.5 : 0)) / total
+  } else if (!run.verified) {
+    title = 'Verifying the build'
+    reason = 'Waiting for checks to finish on the merged PRs.'
+    label = 'Checking PRs…'
+    done = 0.6
+  } else {
+    title = 'Build verified'
+    reason = `${run.locked} to launch. No one is enrolled.`
+    label = 'Launch'
+  }
+  $('#next').textContent = title
+  $('#reason').textContent = reason
+  const primary = $('#primary')
+  primary.toggleAttribute('data-busy', done !== null)
+  primary.textContent = next ? next.label : label
+  if (done === null) primary.style.removeProperty('--done')
+  else primary.style.setProperty('--done', String(done))
+  $('#stop').hidden = $('#hold').hidden = true
+  const prompts = next ? state.choices.map(choice => choice.prompt) : livePrompts(state)
+  $('#shortcut-title').textContent = run.handoff ? 'Tell Copilot to start' : 'Ask Copilot'
+  $('#shortcut-copy').textContent = 'Type this in the chat next to this canvas. It uses the same saved experiment.'
+  $('#suggestions').replaceChildren(...prompts.map(prompt => element('p', prompt)))
+  buttons()
+}
+
 function decision() {
   if (!state.plan) return
+  if (state.mode === 'live') return liveDecision()
+  $('#shortcut-title').textContent = 'Decide in Copilot'
+  $('#shortcut-copy').textContent = 'Type one of these in the chat next to this canvas. Both use the same saved experiment.'
   const next = state.choices[0]
   const last = state.expanded ?? state.pilot
   const {run, held, percent} = state
@@ -261,22 +339,38 @@ function variants() {
     }
     // Rebuild the list only when it changes, so a focused link keeps focus.
     const list = card.querySelector('.refs')
-    const key = JSON.stringify([design.links, design.pr])
+    // A live experiment lists the PRs Copilot opened for this variant.
+    const prs = state.mode !== 'live' ? [] : state.run.changes.filter(change => change.variant === design.id && change.linked)
+      .map(change => ({label: change.number ? `PR #${change.number}` : 'Linked PR', url: change.linked}))
+    if (design.pr && !prs.some(item => item.url === design.pr)) prs.push({label: 'Linked PR', url: design.pr})
+    const key = JSON.stringify([design.links, prs])
     if (list.dataset.key === key) continue
     list.dataset.key = key
-    const items = design.links.map(item => reference(item))
-    if (design.pr) items.push(reference({label: 'Linked PR', url: design.pr}, 'pull'))
+    const items = [...design.links.map(item => reference(item)), ...prs.map(item => reference(item, 'pull'))]
     if (!items.length) items.push(element('li', 'No links yet'))
     list.replaceChildren(...items)
-    list.classList.toggle('none', !design.links.length && !design.pr)
+    list.classList.toggle('none', !items.length || (!design.links.length && !prs.length))
   }
 }
 
+// Revisions order decisions; a live pulse orders saves between them (activity, GitHub).
+function outdated(next) {
+  if (!state) return false
+  if (next.revision !== state.revision) return next.revision < state.revision
+  if (next.pulse !== state.pulse) return next.pulse < state.pulse
+  return !next.run.issue || next.run.issue === state.run.issue
+}
+
 function render(next) {
-  if (state && (next.revision < state.revision ||
-    (next.revision === state.revision && (!next.run.issue || next.run.issue === state.run.issue)))) return
+  if (outdated(next)) return
   const previous = state
   state = next
+  const live = state.mode === 'live'
+  $('#empty-copy').textContent = live ? 'Results need a feature flag connection. Copilot builds and verifies the PRs first.'
+    : 'Results will pour in here once you’ve started the live experiment.'
+  for (const label of document.querySelectorAll('.demo-only')) label.hidden = live
+  $('#edit-note').textContent = live ? 'A is what’s live today. Saving keeps the build plan.'
+    : 'A is what’s live today. Saving clears the build and its checks.'
   const empty = !state.plan
   $('#connection').hidden = true
   $('#work').hidden = false
@@ -414,8 +508,26 @@ function validate(target) {
   } else if (target.type === 'url') target.setCustomValidity('')
 }
 
+// A live experiment can test one experimental variant or two.
+function showC(present) {
+  $('#variant-c').hidden = $('#variant-c').disabled = !present
+  $('#toggle-c').hidden = state.mode !== 'live'
+  $('#toggle-c').textContent = present ? 'Remove variant C' : '+ Add variant C'
+}
+
+$('#toggle-c').onclick = () => {
+  const adding = $('#variant-c').hidden
+  showC(adding)
+  if (adding) field('C.name').focus()
+  else $('#toggle-c').focus()
+}
+
 function fillBrief() {
   for (const key of briefFields) field(key).value = state.plan[key]
+  for (const key of variantFields) field(`C.${key}`).value = ''
+  linkRows('C').replaceChildren()
+  numberLinks('C')
+  showC(state.plan.variants.some(variant => variant.id === 'C'))
   for (const variant of state.plan.variants) {
     for (const key of variantFields) {
       if (field(`${variant.id}.${key}`)) field(`${variant.id}.${key}`).value = variant[key] ?? ''
@@ -445,10 +557,15 @@ $('#brief').onsubmit = event => {
   event.preventDefault()
   const value = name => field(name).value.replace(/\s+/g, ' ').trim()
   const patch = Object.fromEntries(briefFields.map(key => [key, value(key)]))
-  patch.variants = state.plan.variants.map(({id}) => ({
+  const live = state.mode === 'live'
+  const had = state.plan.variants.some(variant => variant.id === 'C')
+  const keepC = !$('#variant-c').hidden
+  const ids = live ? ['A', 'B', ...(keepC ? ['C'] : [])] : state.plan.variants.map(({id}) => id)
+  patch.variants = ids.map(id => ({
     id, ...(id === 'A' ? {} : {name: value(`${id}.name`)}), description: value(`${id}.description`),
-    image: value(`${id}.image`) || null, links: linksFor(id), ...(id === 'A' ? {} : {pr: value(`${id}.pr`) || null}),
+    image: value(`${id}.image`) || null, links: linksFor(id), ...(id === 'A' || live ? {} : {pr: value(`${id}.pr`) || null}),
   }))
+  if (live && had && !keepC) patch.variants.push({id: 'C', remove: true})
   apply('edit', editRevision, patch)
 }
 
@@ -463,7 +580,7 @@ $('#copy-example').onclick = async () => {
 }
 
 $('#chat').onclick = async () => {
-  if (!state.canPrompt) return $('#shortcut').showModal()
+  if (!state.canPrompt || !state.choices.length) return $('#shortcut').showModal()
   asking = true
   buttons()
   problem('')
@@ -489,6 +606,13 @@ $('#copy').onclick = async () => {
     $('#copied').textContent = 'Clipboard unavailable. The draft is selected for manual copying.'
   }
 }
+
+// Live ages ("Last update 6 min ago") move with the clock, not with saves.
+setInterval(() => {
+  if (state?.mode !== 'live') return
+  showAges(state)
+  decision()
+}, 30_000)
 
 const updates = new EventSource('/events')
 updates.onmessage = event => {

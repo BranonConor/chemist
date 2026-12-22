@@ -5,7 +5,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
 import {rehearse} from './engine.mjs'
-import {openLab} from './lab.mjs'
+import {limits, openLab, steps} from './lab.mjs'
+import {GhError} from './live.mjs'
+import manifest from './manifest.json' with {type: 'json'}
 import {startServer} from './server.mjs'
 
 function fixture(t, {id = 'findings', seed} = {}) {
@@ -20,6 +22,7 @@ function fixture(t, {id = 'findings', seed} = {}) {
   t.after(() => {
     unlinkSync(file)
     rmSync(join(root, 'files/chemist/.appearance.json'), {force: true})
+    rmSync(join(root, 'files/chemist/assets'), {recursive: true, force: true})
     rmdirSync(join(root, 'files/chemist'))
     rmdirSync(join(root, 'files'))
     rmdirSync(root)
@@ -346,7 +349,7 @@ test('the plan gate shows the proposed PRs and size reads, and builds nothing be
   assert.equal(finishPreparation(t, lab).designs.find(design => design.id === 'C').pr, variants[1].pr)
 })
 
-test('a new experiment starts empty, is drafted from chat and only accepts http links and safe images', async t => {
+test('a new live experiment starts empty, is drafted from chat and only accepts http links and safe images', async t => {
   const {lab} = fixture(t, {id: 'checkout-copy'})
   const empty = lab.read()
   assert.equal(empty.plan, null)
@@ -383,11 +386,13 @@ test('a new experiment starts empty, is drafted from chat and only accepts http 
     ['https://example.com/c.png', [{url: 'https://example.com/c.png'}]],
   ])
   assert.equal(Object.hasOwn(drafted.plan.variants[2], 'reference'), false)
-  assert.deepEqual(drafted.choices.map(choice => choice.label), ['Approve plan'])
+  // Live plans come from the agent, so nothing is waiting on approval yet.
+  assert.equal(drafted.mode, 'live')
+  assert.deepEqual(drafted.choices, [])
 })
 
 test('a saved reference reads as links and an image, keeps its build verified and is only rewritten on the next change', t => {
-  const {lab, file, reopen} = fixture(t, {id: 'checkout-copy'})
+  const {lab, file, reopen} = fixture(t)
   lab.apply({revision: 0, action: 'edit', patch: {
     title: 'Checkout copy', hypothesis: 'Does a clearer total reduce drop-off?', goal: 'Complete checkout within a day.',
     surface: 'Checkout summary', variants: [
@@ -427,6 +432,7 @@ test('the image route serves only bare raster files from this experiment’s ass
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   writeFileSync(join(lab.assetDirectory, 'shot.png'), png)
   writeFileSync(join(lab.assetDirectory, 'vector.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  writeFileSync(join(lab.assetDirectory, 'disguised.png'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   writeFileSync(outside, png)
   symlinkSync(outside, join(lab.assetDirectory, 'link.png'))
   const host = await startServer(lab, null)
@@ -446,7 +452,7 @@ test('the image route serves only bare raster files from this experiment’s ass
     assert.deepEqual(ok.body, png)
     for (const path of ['/assets/../../secret.png', '/assets/..%2F..%2Fsecret.png', '/assets/%2e%2e/secret.png',
       '/assets/..\\..\\secret.png', '/assets/checkout-copy/shot.png', '/assets/vector.svg', '/assets/link.png',
-      '/assets/missing.png', '/assets/shot.png?x=1', '/assets/.png']) {
+      '/assets/missing.png', '/assets/shot.png?x=1', '/assets/.png', '/assets/disguised.png']) {
       assert.equal((await fetchRaw(path)).status, 404, path)
     }
   } finally {
@@ -454,4 +460,161 @@ test('the image route serves only bare raster files from this experiment’s ass
     rmSync(join(lab.assetDirectory, '..'), {recursive: true})
     unlinkSync(outside)
   }
+})
+
+const liveBrief = {
+  title: 'Findings footer: load more label', hypothesis: 'Learn whether a clearer label helps people open more findings.',
+  goal: 'Share of people who open a new finding within 10 minutes.', surface: 'Findings list footer',
+  variants: [{id: 'A', description: 'Shows today’s footer.'}, {id: 'B', name: 'Clear label', description: 'Names how many findings load.'}],
+}
+const livePrs = [
+  {id: 'b-label', title: 'feat(findings): add the clear label behind the experiment flag', variant: 'B', summary: 'Adds the label.', size: 'Small'},
+  {id: 'tracking', title: 'feat(findings): record opens for the experiment', summary: 'Counts each viewer once.', size: 'Medium', smallerAlternative: 'x'},
+]
+
+function liveLab(t, id = 'footer-label') {
+  const {lab, reopen, file} = fixture(t, {id})
+  const sent = []
+  lab.connect(prompt => {
+    sent.push(prompt)
+    return Promise.resolve('message-id')
+  })
+  lab.apply({revision: 0, action: 'edit', patch: liveBrief}, 'Chat')
+  return {lab, reopen, file, sent}
+}
+
+test('a live experiment takes two or three variants and an agent-proposed plan that only the person approves', async t => {
+  const {lab, reopen, sent} = liveLab(t)
+  let state = lab.read()
+  assert.equal(state.mode, 'live')
+  assert.deepEqual(state.plan.variants.map(variant => variant.id), ['A', 'B'])
+  assert.deepEqual([state.choices, state.run.stage, state.percent], [[], 'build', 0])
+  state = lab.apply({revision: 1, action: 'edit', patch: {variants: [{id: 'C', name: 'Count only', description: 'Shows only the count.'}]}}, 'Chat')
+  assert.equal(state.plan.variants.length, 3)
+  state = lab.apply({revision: 2, action: 'edit', patch: {variants: [{id: 'C', remove: true}]}}, 'Chat')
+  assert.deepEqual(state.plan.variants.map(variant => variant.id), ['A', 'B'])
+
+  for (const prs of [[], Array(9).fill(livePrs[0]), [livePrs[0], livePrs[0]], [{...livePrs[0], variant: 'C'}],
+    [{...livePrs[0], size: 'Large'}], [{...livePrs[0], extra: true}], [{...livePrs[0], id: '../x'}]]) {
+    assert.throws(() => lab.proposePlan({revision: 3, prs}), prs.length ? undefined : /1 to 8/)
+  }
+  assert.throws(() => lab.setActivity({state: 'building', prId: 'b-label'}), {code: 'not_approved'})
+  state = lab.setActivity({state: 'planning', note: 'Sizing the PRs'})
+  assert.equal(state.revision, 3)
+  assert.equal(state.run.activity.note, 'Sizing the PRs')
+  state = lab.proposePlan({revision: 3, prs: livePrs})
+  assert.equal(state.history.at(-1).label, 'Copilot proposed 2 PRs')
+  assert.equal(state.run.activity, null)
+  assert.equal(state.run.changes[1].alternative, null)
+  assert.deepEqual(state.choices.map(choice => choice.action), ['build'])
+  assert.throws(() => lab.updatePr({prId: 'b-label', status: 'building'}), {code: 'not_approved'})
+  for (const action of ['start', 'hold', 'expand', 'stop', 'repeat']) {
+    assert.throws(() => lab.apply({revision: 4, action}, 'Chat'), {code: 'wrong_step', message: /feature flag connection/})
+  }
+  assert.throws(() => lab.participant(1), {code: 'wrong_step'})
+
+  // Approving in the canvas messages Copilot exactly once.
+  state = lab.apply({revision: 4, action: 'build'}, 'Canvas')
+  assert.equal(state.run.approved, true)
+  assert.equal(state.run.handoff, null)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /“Findings footer: load more label” is approved \(revision 5\)/)
+  assert.equal(reopen().read().run.handoff, null)
+  assert.throws(() => lab.apply({revision: 5, action: 'build'}, 'Canvas'), {code: 'wrong_step'})
+
+  // A revised plan needs approval again; approving it in chat sends nothing.
+  state = lab.proposePlan({revision: 5, prs: livePrs.slice(0, 1)})
+  assert.equal(state.history.at(-1).label, 'Copilot revised the build plan')
+  assert.equal(state.run.approved, false)
+  state = lab.decide({revision: 6, action: 'build'})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.equal(state.run.handoff, null)
+})
+
+test('a live PR is linked once, then GitHub owns its status until Build and Verify finish', async t => {
+  const {lab} = liveLab(t)
+  lab.proposePlan({revision: 1, prs: livePrs})
+  lab.decide({revision: 2, action: 'build'})
+  assert.throws(() => lab.setActivity({state: 'planning'}), {code: 'wrong_step'})
+  assert.throws(() => lab.setActivity({state: 'building', prId: 'nope'}))
+  let state = lab.setActivity({state: 'building', prId: 'b-label', note: 'Writing the label'})
+  assert.equal(state.revision, 3)
+  assert.equal(state.run.changes[0].building, true)
+  assert.throws(() => lab.updatePr({prId: 'b-label', url: 'https://example.com/o/r/issues/1'}))
+  assert.throws(() => lab.updatePr({prId: 'b-label', url: 'https://github.com/o/r/pull/1', number: 2}))
+  assert.throws(() => lab.updatePr({prId: 'b-label', number: 1}))
+  assert.throws(() => lab.updatePr({prId: 'b-label', status: 'merged'}))
+  state = lab.updatePr({prId: 'tracking', status: 'blocked', note: 'Needs a table name'})
+  assert.equal(state.run.changes[1].status, 'blocked')
+
+  const views = {
+    'https://github.com/o/r/pull/1': {state: 'OPEN', statusCheckRollup: [{__typename: 'CheckRun', status: 'IN_PROGRESS'}]},
+    'https://github.com/o/r/pull/2': {state: 'MERGED', mergedAt: 'x', statusCheckRollup: []},
+  }
+  let gh = url => Promise.resolve(views[url])
+  const unwatch = lab.watch(url => gh(url))
+  t.after(unwatch)
+  state = lab.updatePr({prId: 'b-label', url: 'https://github.com/o/r/pull/1', number: 1})
+  assert.equal(state.history.at(-1).label, 'Linked PR #1: feat(findings): add the clear label behind the experiment flag')
+  assert.throws(() => lab.updatePr({prId: 'b-label', status: 'building'}), /GitHub reports/)
+  await lab.refresh()
+  assert.deepEqual([lab.read().run.changes[0].status, lab.read().run.changes[0].waiting], ['checks', 'Waiting on checks'])
+
+  gh = () => Promise.reject(new GhError('missing', 'gh not found'))
+  views['https://github.com/o/r/pull/1'] = {state: 'MERGED', mergedAt: 'x', statusCheckRollup: []}
+  lab.updatePr({prId: 'tracking', url: 'https://github.com/o/r/pull/2'})
+  await lab.refresh()
+  assert.deepEqual(lab.read().github, {connected: false, message: 'Connect GitHub CLI to see live status'})
+  assert.equal(lab.read().run.stage, 'build')
+
+  gh = url => Promise.resolve(views[url])
+  await lab.refresh()
+  state = lab.read()
+  assert.equal(state.github.connected, true)
+  assert.equal(state.run.stage, 'launch')
+  assert.deepEqual(state.run.facts.map(item => item.detail), ['Merged · no checks reported', 'Merged · no checks reported'])
+  assert.deepEqual(state.choices, [])
+  assert.equal(state.designs.find(design => design.id === 'B').stage, 'merged')
+})
+
+test('add_asset copies only real images into the experiment’s assets folder', t => {
+  const {lab} = liveLab(t)
+  const source = mkdtempSync(join(tmpdir(), 'chemist-asset-'))
+  t.after(() => rmSync(source, {recursive: true, force: true}))
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)])
+  const write = (name, data) => {
+    writeFileSync(join(source, name), data)
+    return join(source, name)
+  }
+  const shot = write('Prod shot.png', png)
+  symlinkSync(shot, join(source, 'link.png'))
+  for (const [path, message] of [
+    ['relative.png', /absolute/], [join(source, 'missing.png'), /can’t find/], [join(source, 'link.png'), /link/],
+    [write('fake.png', '<svg xmlns="http://www.w3.org/2000/svg"/>'), /PNG, JPEG, GIF or WebP/],
+    [write('empty.png', ''), /isn’t empty/], [write('huge.png', Buffer.alloc(10 * 1024 * 1024 + 1)), /10 MB/], [source, /not a folder/],
+  ]) assert.throws(() => lab.addAsset({revision: 1, variant: 'A', path}), message)
+  assert.throws(() => lab.addAsset({revision: 1, variant: 'C', path: shot}), /Add C/)
+  assert.throws(() => lab.addAsset({revision: 0, variant: 'A', path: shot}), {code: 'stale'})
+
+  const state = lab.addAsset({revision: 1, variant: 'A', path: shot})
+  const image = state.designs[0].image
+  assert.match(image, /^a-prod-shot-[0-9a-f]{8}\.png$/)
+  assert.deepEqual(readFileSync(join(lab.assetDirectory, image)), png)
+  assert.equal(state.history.at(-1).label, 'Added an image for A')
+  assert.equal(lab.addAsset({revision: 2, variant: 'A', path: shot}).revision, 2)
+})
+
+test('the activation manifest declares every action with lab’s limits', () => {
+  const [canvas] = manifest.canvases
+  assert.deepEqual(canvas.actions.map(action => action.name),
+    ['get_state', 'edit_brief', 'add_asset', 'set_activity', 'propose_plan', 'update_pr', 'decide', 'inspect_participant'])
+  const props = name => canvas.actions.find(action => action.name === name).inputSchema.properties
+  assert.deepEqual(props('decide').action.enum, Object.keys(steps))
+  assert.equal(props('edit_brief').title.maxLength, limits.title)
+  assert.equal(props('propose_plan').prs.maxItems, limits.prs)
+  assert.equal(props('propose_plan').prs.items.properties.title.maxLength, limits.prTitle)
+  assert.equal(props('update_pr').note.maxLength, limits.note)
+  assert.doesNotMatch(JSON.stringify(manifest), /:null[,}\]]/)
 })

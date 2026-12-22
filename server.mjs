@@ -4,6 +4,7 @@ import {createServer} from 'node:http'
 import {join} from 'node:path'
 import {replay} from './engine.mjs'
 import {imageFile, LabError} from './lab.mjs'
+import {sniffImage} from './live.mjs'
 
 const assets = new Map([
   ['/', 'index.html'], ['/app.js', 'app.js'], ['/style.css', 'style.css'],
@@ -14,7 +15,8 @@ const mime = {svg: 'image/svg+xml', css: 'text/css', html: 'text/html', js: 'tex
 const pictures = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp'}
 
 // Serves a variant's local screenshot. The name must be a bare raster file in this
-// experiment's assets folder: no folders, encoded characters, links or SVG.
+// experiment's assets folder: no folders, encoded characters, links or SVG, and
+// its bytes must be the image type its name says.
 function picture(lab, url) {
   const name = url.startsWith('/assets/') ? url.slice('/assets/'.length) : null
   const match = name === null ? null : imageFile.exec(name)
@@ -22,7 +24,9 @@ function picture(lab, url) {
   const path = join(lab.assetDirectory, name)
   try {
     if (!lstatSync(path).isFile()) return null
-    return {type: pictures[match[1].toLowerCase()], data: readFileSync(path)}
+    const type = pictures[match[1].toLowerCase()]
+    const data = readFileSync(path)
+    return `image/${sniffImage(data)}` === type ? {type, data} : null
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
     throw error

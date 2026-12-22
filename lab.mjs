@@ -1,13 +1,21 @@
-import {mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync} from 'node:fs'
+import {basename, isAbsolute, join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 import {assign, simulate} from './engine.mjs'
+import {
+  activities, agentStatuses, assetName, connectGitHub, handoff, liveProgress, locked, maxAsset, pollMs, prompt,
+  prStatus, pullRequestUrl, sizes, sniffImage,
+} from './live.mjs'
 import {arms, briefFields, build, footer, opening, prepareNext, progress} from './preparation.mjs'
 
 export const experimentPattern = '^[a-z][a-z0-9-]{0,39}$'
+// The bundled findings experiment is a demo that simulates every step locally.
+// Every other experiment is live: Copilot builds real PRs and GitHub reports on them.
+export const demo = 'findings'
 export const limits = {
   title: 64, hypothesis: 180, goal: 160, audience: 40, surface: 80,
   name: 32, description: 140, url: 300, button: 40, hint: 68, linkLabel: 60, links: 8,
+  prId: 32, prTitle: 100, summary: 200, alternative: 160, note: 140, prs: 8,
 }
 // Local screenshots live in assets/<experiment>/ next to the saved run. Only
 // bare raster file names are allowed so a path can never leave that folder.
@@ -61,6 +69,7 @@ export const steps = {
 
 function available(state, run) {
   if (!state.plan) return []
+  if (run.mode === 'live') return run.proposed && !run.approved ? ['build'] : []
   if (state.phase === 'stopped') return ['repeat']
   if (state.phase === 'draft') {
     if (run.automatic) return []
@@ -78,9 +87,11 @@ function available(state, run) {
 function options(state, run) {
   return available(state, run).map(action => {
     let label = steps[action].label
-    if (action === 'build' && run.issue) label = 'Approve and rebuild'
+    let prompt = `Chemist, ${steps[action].prompt}.`
+    if (run.mode === 'live') prompt = 'Chemist, I approve the build plan. Build the PRs in order and report progress.'
+    else if (action === 'build' && run.issue) label = 'Approve and rebuild'
     if (action === 'hold') label = `Hold at ${enrollment(state)}%`
-    return {action, label, prompt: `Chemist, ${steps[action].prompt}.`}
+    return {action, label, prompt}
   })
 }
 
@@ -160,13 +171,15 @@ function migrated(variant) {
 const variantKeys = ['id', 'name', 'description', 'image', 'links', 'reference', 'pr', 'preview']
 const optional = ['image', 'links', 'reference', 'pr', 'preview']
 
-function validatePlan(input) {
+// The demo always has A, B and C. A live experiment may leave C out.
+function validatePlan(input, live = false) {
   if (!input || typeof input !== 'object') throw new LabError('Describe the experiment in chat first.')
   const plan = {}
   for (const key of briefFields) plan[key] = line(input[key], names[key], limits[key])
-  if (!Array.isArray(input.variants) || input.variants.length !== arms.length ||
-      input.variants.some((variant, i) => variant?.id !== arms[i] || Object.keys(variant).some(key => !variantKeys.includes(key)))) {
-    throw new LabError('List variants A, B and C in order.')
+  const ids = live && input.variants?.length === 2 ? ['A', 'B'] : arms
+  if (!Array.isArray(input.variants) || input.variants.length !== ids.length ||
+      input.variants.some((variant, i) => variant?.id !== ids[i] || Object.keys(variant).some(key => !variantKeys.includes(key)))) {
+    throw new LabError(live ? 'List variants A and B, and optionally C, in order.' : 'List variants A, B and C in order.')
   }
   plan.variants = input.variants.map(original => {
     const variant = migrated(original)
@@ -188,13 +201,14 @@ function validatePlan(input) {
     return result
   })
   const key = text => text.toLowerCase()
-  if (new Set(plan.variants.map(v => key(v.name))).size !== arms.length) throw new LabError('Give each variant a different name.')
-  if (new Set(plan.variants.map(v => key(v.description))).size !== arms.length) {
+  const count = plan.variants.length
+  if (new Set(plan.variants.map(v => key(v.name))).size !== count) throw new LabError('Give each variant a different name.')
+  if (new Set(plan.variants.map(v => key(v.description))).size !== count) {
     throw new LabError('Describe how each variant differs from the others.')
   }
   const [current, ...changed] = plan.variants
   if (changed.some(v => v.preview && current.preview && isDeepStrictEqual(v.preview, current.preview))) {
-    throw new LabError('Give B and C a different preview from A.')
+    throw new LabError(`Give ${changed.map(v => v.id).join(' and ')} a different preview from A.`)
   }
   return plan
 }
@@ -202,25 +216,33 @@ function validatePlan(input) {
 const patchKeys = [...briefFields, 'variants', 'label', 'hint']
 
 // Partial updates from chat or the dialog. An empty string or null removes an
-// optional variant field; label and hint keep version 1 callers working.
-function merge(plan, patch) {
+// optional variant field; label and hint keep version 1 callers working. A live
+// experiment adds C by sending it and drops it with {id: 'C', remove: true}.
+function merge(plan, patch, live = false) {
   if (!patch || typeof patch !== 'object' || !Object.keys(patch).length ||
       Object.keys(patch).some(key => !patchKeys.includes(key))) {
     throw new LabError('Change the title, experiment goal, success metric, audience, where it lives or a variant.')
   }
   const next = plan ? structuredClone(plan) : {
     audience: 'Staff',
-    variants: [{id: 'A', name: 'Current', description: 'What people see today.'}, {id: 'B'}, {id: 'C'}],
+    variants: [{id: 'A', name: 'Current', description: 'What people see today.'}, {id: 'B'}, ...(live ? [] : [{id: 'C'}])],
   }
   for (const key of briefFields) if (Object.hasOwn(patch, key)) next[key] = patch[key]
   if (Object.hasOwn(patch, 'variants')) {
     if (!Array.isArray(patch.variants) || patch.variants.length > arms.length) throw new LabError('List up to three variants.')
     for (const change of patch.variants) {
+      if (live && change?.id === 'C' && !next.variants.some(variant => variant.id === 'C')) next.variants.push({id: 'C'})
       const target = next.variants.find(variant => variant.id === change?.id)
-      if (!target || Object.keys(change).some(key => !variantKeys.includes(key))) {
+      if (!target || Object.keys(change).some(key => ![...variantKeys, 'remove'].includes(key))) {
         throw new LabError('Update variants A, B or C by id.')
       }
+      if (change.remove === true) {
+        if (!live || change.id !== 'C') throw new LabError('Only C can be removed, and only from a live experiment.')
+        next.variants = next.variants.filter(variant => variant.id !== 'C')
+        continue
+      }
       for (const [key, value] of Object.entries(change)) {
+        if (key === 'remove') continue
         if (optional.includes(key) && (blank(value) || (key === 'links' && Array.isArray(value) && !value.length))) {
           delete target[key]
         } else target[key] = value
@@ -233,6 +255,7 @@ function merge(plan, patch) {
     if (typeof patch.label === 'string') labelled.description = `Rename the button to “${patch.label.trim()}”.`
   }
   if (Object.hasOwn(patch, 'hint')) {
+    if (!hinted) throw new LabError('Add C before giving it a hint.')
     hinted.preview = {button: current.preview?.button ?? legacy.control, hint: patch.hint}
     if (typeof patch.hint === 'string') hinted.description = `Add “${patch.hint.trim()}” above the original button.`
   }
@@ -326,8 +349,13 @@ function cleanup({plan, round}) {
 }
 
 function advance(state, action, run) {
+  if (run.mode === 'live' && action !== 'build') throw new LabError(`${locked}.`, 'wrong_step')
   if (!available(state, run).includes(action)) {
     throw new LabError('That step is not available. Check the current decision first.', 'wrong_step')
+  }
+  if (run.mode === 'live') {
+    const approved = {revision: state.revision + 1, at: new Date().toISOString()}
+    return [{live: {...liveOf(state), approved, delivered: null, activity: null}}, 'Approved the build plan']
   }
   switch (action) {
     case 'build': {
@@ -353,11 +381,51 @@ function advance(state, action, run) {
   }
 }
 
-function revise(state, patch) {
+function revise(state, patch, live = false) {
   if (state.phase !== 'draft') throw new LabError('Stop this run and start a new round before editing the details.')
-  const plan = validatePlan(merge(state.plan, patch))
+  const plan = validatePlan(merge(state.plan, patch, live), live)
   if (isDeepStrictEqual(plan, state.plan)) throw new LabError('These details are unchanged.')
-  return [{plan, release: null, rehearsal: null}, state.plan ? 'Edited the details' : 'Drafted the brief']
+  const label = state.plan ? 'Edited the details' : 'Drafted the brief'
+  if (!live) return [{plan, release: null, rehearsal: null}, label]
+  // The agent's build plan stays; only a PR for a removed variant blocks the edit.
+  const orphan = liveOf(state).prs.find(pr => pr.variant && !plan.variants.some(variant => variant.id === pr.variant))
+  if (orphan) throw new LabError(`Ask Copilot to revise the build plan without ${orphan.variant} first.`)
+  return [{plan}, label]
+}
+
+function liveOf(state) {
+  return state.live ?? {prs: [], approved: null, delivered: null, activity: null}
+}
+
+const prKeys = ['id', 'title', 'variant', 'summary', 'size', 'smallerAlternative']
+const prId = /^[A-Za-z0-9][\w-]{0,31}$/
+
+function validatePrs(prs, plan) {
+  if (!Array.isArray(prs) || !prs.length || prs.length > limits.prs) throw new LabError(`Propose 1 to ${limits.prs} PRs.`)
+  const seen = new Set()
+  return prs.map((pr, index) => {
+    const which = `PR ${index + 1}`
+    if (!pr || typeof pr !== 'object' || Array.isArray(pr) || Object.keys(pr).some(key => !prKeys.includes(key))) {
+      throw new LabError(`Give ${which} an id, title, summary, size and an optional variant.`)
+    }
+    if (typeof pr.id !== 'string' || !prId.test(pr.id)) throw new LabError(`Give ${which} a short id of letters, numbers, - or _.`)
+    if (seen.has(pr.id)) throw new LabError('Give each PR a different id.')
+    seen.add(pr.id)
+    const result = {id: pr.id, title: line(pr.title, `${which}’s title`, limits.prTitle)}
+    if (!blank(pr.variant)) {
+      if (!['B', 'C'].includes(pr.variant) || !plan.variants.some(variant => variant.id === pr.variant)) {
+        throw new LabError(`Set ${which}’s variant to ${plan.variants.length > 2 ? 'B or C' : 'B'}, or leave it out.`)
+      }
+      result.variant = pr.variant
+    }
+    result.summary = line(pr.summary, `${which}’s summary`, limits.summary)
+    if (!sizes.includes(pr.size)) throw new LabError(`Size ${which} as Small, Medium or Large.`)
+    result.size = pr.size
+    if (pr.size === 'Large') {
+      result.smallerAlternative = line(pr.smallerAlternative, `a smaller alternative for ${which}`, limits.alternative)
+    }
+    return result
+  })
 }
 
 function save(file, state) {
@@ -388,15 +456,45 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
 
+// Reads a screenshot the person attached in chat. Links aren't followed, and
+// only a regular file of up to 10 MB is read.
+function readImage(path) {
+  let handle
+  try {
+    if (!lstatSync(path).isFile()) throw new LabError('Give the path of an image file, not a folder or a link.')
+    handle = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    const info = fstatSync(handle)
+    if (!info.isFile() || !info.size) throw new LabError('Give the path of an image file that isn’t empty.')
+    if (info.size > maxAsset) throw new LabError('Use an image of 10 MB or less.')
+    const data = Buffer.alloc(info.size)
+    let offset = 0
+    while (offset < data.length) {
+      const count = readSync(handle, data, offset, data.length - offset, offset)
+      if (!count) break
+      offset += count
+    }
+    return data.subarray(0, offset)
+  } catch (error) {
+    if (error instanceof LabError) throw error
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) throw new LabError('Chemist can’t find that image file.')
+    if (error.code === 'ELOOP') throw new LabError('Chemist won’t follow a link to an image. Give the file’s real path.')
+    if (['EACCES', 'EPERM'].includes(error.code)) throw new LabError('Chemist can’t read that image file.')
+    throw error
+  } finally {
+    if (handle !== undefined) closeSync(handle)
+  }
+}
+
 // A version 1 file is upgraded in memory only. It's written as version 2 on the
 // next real change, so opening an old run never rewrites it.
-function load(file, id) {
+function load(file, id, live) {
   let text
   try {
     text = readFileSync(file, 'utf8')
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
-    const initial = {version: 2, id, revision: 0, history: [], ...freshRound(id === 'findings' ? clone(seeded) : null)}
+    const initial = {version: 2, id, revision: 0, history: [], ...freshRound(live ? null : clone(seeded))}
+    if (live) initial.live = liveOf(initial)
     save(file, initial)
     return {state: initial, disk: clone(initial)}
   }
@@ -412,10 +510,11 @@ function load(file, id) {
         (state.release.reviews !== null && !Array.isArray(state.release.reviews)) ||
         (state.release.prs !== undefined && !Array.isArray(state.release.prs)))) ||
       (state.phase !== 'draft' && !state.pilot) || (state.phase === 'expanded' && !state.expanded) ||
-      (state.plan === null && (state.phase !== 'draft' || state.release))) {
+      (state.plan === null && (state.phase !== 'draft' || state.release)) ||
+      (state.live !== undefined && (!state.live || typeof state.live !== 'object' || !Array.isArray(state.live.prs)))) {
     throw new LabError('Cannot read this saved experiment. The original file has not been changed.', 'invalid_experiment')
   }
-  if (state.plan !== null) validatePlan(state.plan)
+  if (state.plan !== null) validatePlan(state.plan, live)
   return {state, disk}
 }
 
@@ -432,20 +531,47 @@ export function openLab(workspace, id) {
   const file = join(directory, `${id}.json`)
   // Ports change on reopen. Keep the session preference outside experiment history.
   const preferences = join(directory, '.appearance.json')
-  // Created by the agent when it saves a supplied screenshot; never created here.
+  // Created by add_asset when the agent saves a screenshot from chat.
   const assetDirectory = join(directory, 'assets', id)
-  let {state, disk: persisted} = load(file, id)
-  let run = progress(state)
+  const live = id !== demo
+  let {state, disk: persisted} = load(file, id, live)
+  let run = runOf(state)
   const listeners = new Set()
   let awaitingAnswer = false
   let timer
+  // Live only: pulse marks saved changes that don't add a revision (activity,
+  // notes, GitHub waiting states) so open panels still redraw.
+  let pulse = 0
+  let sender = null
+  let sending = false
+  let undelivered = null
+  let github = {connected: true, message: null}
+  let reader = null
+  let watchers = 0
+  let poll = null
+  let refreshing = null
+
+  function runOf(next) {
+    return live ? liveProgress({plan: next.plan, live: liveOf(next)}) : progress(next)
+  }
 
   function read() {
-    const {release, ...document} = state
+    const {release, live: _, ...document} = state
+    if (live) {
+      run = runOf(state)
+      const {approved, delivered} = liveOf(state)
+      const waiting = approved && delivered !== approved.revision && !sending
+      return {
+        ...document, mode: 'live', pulse, github,
+        run: {...run, handoff: waiting ? {prompt: handoff, problem: undelivered} : null},
+        percent: 0, choices: options(state, run), designs: designs(), previousRehearsal: null, comparison: null,
+        draft: null, cleanup: [],
+      }
+    }
     const result = state.expanded ?? state.pilot
     const report = state.phase === 'stopped' ? state.history.at(-1) : null
     return {
-      ...document, run, percent: enrollment(state), choices: options(state, run), designs: designs(),
+      ...document, mode: 'demo', pulse, run, percent: enrollment(state), choices: options(state, run), designs: designs(),
       previousRehearsal: state.previousRehearsal ?? (release ? null : state.rehearsal),
       comparison: result ? compare(result.arms) : null,
       draft: report?.draft ?? null, cleanup: report?.cleanup ?? [],
@@ -458,9 +584,13 @@ export function openLab(workspace, id) {
     if (!state.plan) return []
     return state.plan.variants.map(variant => {
       const change = run.changes.find(item => item.id === variant.id)
+      const linked = run.changes.filter(item => item.variant === variant.id)
       let stage = 'described'
       if (variant.id === 'A') stage = 'live'
-      else if (!run.issue && change?.status === 'deployed') stage = 'flag'
+      else if (live) {
+        if (linked.length && linked.every(item => item.status === 'merged')) stage = 'merged'
+        else if (linked.some(item => item.linked)) stage = 'building'
+      } else if (!run.issue && change?.status === 'deployed') stage = 'flag'
       else if (!run.issue && ['review', 'checks', 'failed', 'merged'].includes(change?.status)) stage = 'preview'
       return {
         id: variant.id, name: variant.name, description: variant.description, image: variant.image ?? null,
@@ -517,7 +647,7 @@ export function openLab(workspace, id) {
     const next = {...state, ...changes, revision: state.revision + 1, history: [...state.history, entry]}
     // Keep pre-build checks in History without treating them as release evidence.
     if (!state.release && state.rehearsal && !next.rehearsal) next.previousRehearsal = state.rehearsal
-    const nextRun = progress(next)
+    const nextRun = runOf(next)
     save(file, next)
     persisted = clone(next)
     state = next
@@ -526,11 +656,251 @@ export function openLab(workspace, id) {
     return publish()
   }
 
+  // Saves a live change that needs no decision or history entry: the revision
+  // stays, so a decision the person is about to make isn't marked stale.
+  function persist(next) {
+    save(file, next)
+    persisted = clone(next)
+    state = next
+    run = runOf(next)
+    return touch()
+  }
+
+  function touch() {
+    pulse += 1
+    return publish()
+  }
+
+  function requireLive() {
+    if (!live) throw new LabError('The findings demo simulates its build. Open a live experiment to report real work.', 'wrong_step')
+  }
+
   function apply({revision, action, patch}, source) {
     requireCurrent(revision)
     savedState()
-    const step = action === 'edit' ? revise(state, patch) : advance(state, action, run)
-    return commit(step, source)
+    const step = action === 'edit' ? revise(state, patch, live) : advance(state, action, run)
+    const approving = live && action === 'build'
+    // The agent approving in chat already knows; anything else tells it once.
+    if (approving && source === 'Chat') step[0].live.delivered = step[0].live.approved.revision
+    const notify = approving && source !== 'Chat'
+    if (notify) {
+      sending = Boolean(sender)
+      undelivered = null
+    }
+    const current = commit(step, source)
+    if (notify && sender) deliver(liveOf(state).approved.revision)
+    return current
+  }
+
+  async function deliver(revision) {
+    try {
+      await sender(prompt(state.plan.title, revision))
+      sending = false
+      const current = liveOf(state)
+      if (current.approved?.revision !== revision || current.delivered === revision) return touch()
+      try {
+        savedState()
+      } catch (error) {
+        console.error('Chemist could not record the message to Copilot:', error.message)
+        return touch()
+      }
+      persist({...state, live: {...current, delivered: revision}})
+    } catch (error) {
+      sending = false
+      console.error('Chemist could not message Copilot:', error.message)
+      undelivered = 'Chemist couldn’t message Copilot. Tell it to start in chat.'
+      touch()
+    }
+  }
+
+  function addAsset({revision, variant, path, label}) {
+    requireCurrent(revision)
+    savedState()
+    if (!state.plan) throw new LabError('Draft the brief with edit_brief before adding images.')
+    const target = state.plan.variants.find(item => item.id === variant)
+    if (!target) throw new LabError(`Add ${variant} to the brief before giving it an image.`)
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new LabError('Give the image as an absolute file path.')
+    const name = blank(label) ? basename(path) : line(label, 'the image label', limits.linkLabel)
+    const data = readImage(path)
+    const type = sniffImage(data)
+    if (!type) throw new LabError('Use a PNG, JPEG, GIF or WebP image. Chemist doesn’t store other files.')
+    const stored = assetName(variant, name, type, data)
+    if (target.image === stored) return read()
+    const step = revise(state, {variants: [{id: variant, image: stored}]}, live)
+    mkdirSync(assetDirectory, {recursive: true})
+    const destination = join(assetDirectory, stored)
+    const temp = `${destination}.${process.pid}.tmp`
+    writeFileSync(temp, data, {mode: 0o600})
+    renameSync(temp, destination)
+    return commit([step[0], `Added an image for ${variant}`], 'Chat')
+  }
+
+  function setActivity({state: kind, prId: id, note}) {
+    requireLive()
+    if (!activities.includes(kind)) throw new LabError('Set the activity to planning, building or idle.')
+    savedState()
+    if (!state.plan) throw new LabError('Draft the brief with edit_brief first.')
+    const current = liveOf(state)
+    if (kind === 'planning' && current.approved) {
+      throw new LabError('The build plan is approved. Report building instead, or propose a revised plan.', 'wrong_step')
+    }
+    if (kind === 'building') {
+      if (!current.approved) throw new LabError('Wait for the person to approve the build plan.', 'not_approved')
+      if (!current.prs.some(pr => pr.id === id)) throw new LabError('Use a PR id from the approved build plan.')
+    }
+    const text = blank(note) ? null : line(note, 'the note', limits.note)
+    const activity = kind === 'idle' ? null
+      : {state: kind, prId: kind === 'building' ? id : null, note: text, at: new Date().toISOString()}
+    const next = {...current, activity}
+    if (kind === 'building') next.delivered = current.approved.revision
+    return persist({...state, live: next})
+  }
+
+  function proposePlan({revision, prs}) {
+    requireLive()
+    requireCurrent(revision)
+    savedState()
+    if (!state.plan) throw new LabError('Draft the brief with edit_brief before proposing a build plan.')
+    const proposed = validatePrs(prs, state.plan)
+    const current = liveOf(state)
+    const definition = list => list.map(pr => Object.fromEntries(Object.entries(pr).filter(([key]) => prKeys.includes(key))))
+    if (current.prs.length && isDeepStrictEqual(definition(current.prs), proposed)) {
+      throw new LabError('This build plan is unchanged.')
+    }
+    // A PR that keeps its id keeps its link, so a revised plan doesn't lose real PRs.
+    const kept = proposed.map(pr => {
+      const old = current.prs.find(item => item.id === pr.id)
+      return old?.url ? {...pr, url: old.url, number: old.number, ...(old.github ? {github: old.github} : {})} : pr
+    })
+    const count = kept.length
+    const label = current.prs.length ? 'Copilot revised the build plan' : `Copilot proposed ${count} PR${count === 1 ? '' : 's'}`
+    return commit([{live: {prs: kept, approved: null, delivered: null, activity: null}}, label], 'Chat')
+  }
+
+  const statusNames = {
+    planned: 'Planned', building: 'Building', blocked: 'Blocked', draft: 'Draft', review: 'In review',
+    checks: 'Checks running', failed: 'Checks failed', approved: 'Approved', merged: 'Merged', closed: 'Closed',
+  }
+
+  function updatePr({revision, prId: id, url, number, status, note}) {
+    requireLive()
+    if (revision !== undefined) requireCurrent(revision)
+    savedState()
+    const current = liveOf(state)
+    if (!current.approved) throw new LabError('Wait for the person to approve the build plan.', 'not_approved')
+    const index = current.prs.findIndex(pr => pr.id === id)
+    if (index < 0) throw new LabError('Use a PR id from the approved build plan.')
+    const pr = {...current.prs[index]}
+    let label = null
+    if (!blank(url)) {
+      const parsed = pullRequestUrl(url)
+      if (!parsed) throw new LabError('Link the PR with its https://<host>/<owner>/<repo>/pull/<number> URL.')
+      if (number !== undefined && number !== parsed.number) throw new LabError('The PR number doesn’t match its URL.')
+      if (pr.url !== parsed.url) {
+        Object.assign(pr, parsed)
+        delete pr.github
+        delete pr.status
+        label = `Linked PR #${parsed.number}: ${pr.title}`
+      }
+    } else if (number !== undefined) throw new LabError('Send the PR’s URL along with its number.')
+    if (status !== undefined) {
+      if (pr.url) throw new LabError('GitHub reports this PR’s status now. Leave status out.')
+      if (!agentStatuses.includes(status)) throw new LabError('Set the status to planned, building or blocked.')
+      if (pr.status !== status) {
+        pr.status = status
+        label ??= `${pr.title}: ${statusNames[status]}`
+      }
+    }
+    if (note !== undefined) {
+      if (blank(note)) delete pr.note
+      else pr.note = line(note, 'the note', limits.note)
+    }
+    const next = {...current, prs: current.prs.with(index, pr), delivered: current.approved.revision}
+    if (isDeepStrictEqual(next, current)) return read()
+    if (!label) return persist({...state, live: next})
+    const result = commit([{live: next}, label], 'Chat')
+    if (pr.url) refresh()
+    return result
+  }
+
+  function settled(pr) {
+    return pr.github?.status === 'closed' || (pr.github?.status === 'merged' && pr.github.checks !== 'pending')
+  }
+
+  // Reads every linked, unsettled PR from GitHub. Status changes go to History;
+  // waiting and check changes are saved quietly.
+  function refresh() {
+    if (!live || !reader || refreshing) return refreshing ?? Promise.resolve()
+    const targets = liveOf(state).approved ? liveOf(state).prs.filter(pr => pr.url && !settled(pr)) : []
+    if (!targets.length) return Promise.resolve()
+    refreshing = (async () => {
+      const views = []
+      let message = null
+      for (const pr of targets) {
+        try {
+          const found = prStatus(await reader(pr.url))
+          if (found) views.push([pr.id, pr.url, found])
+        } catch (error) {
+          if (['missing', 'auth'].includes(error.kind)) {
+            github = {connected: false, message: connectGitHub}
+            touch()
+            return
+          }
+          console.error('Chemist could not read a PR:', error.message)
+          message = error.kind ? error.message : 'GitHub status couldn’t be read. Retrying every minute.'
+        }
+      }
+      const connection = {connected: true, message}
+      const reconnected = !isDeepStrictEqual(connection, github)
+      github = connection
+      const current = liveOf(state)
+      const changed = []
+      const prs = current.prs.map(pr => {
+        const found = views.find(([id, url]) => id === pr.id && url === pr.url)?.[2]
+        if (!found || isDeepStrictEqual(pr.github, found)) return pr
+        if (pr.github?.status !== found.status) changed.push(`${pr.title}: ${statusNames[found.status]}`)
+        return {...pr, github: found}
+      })
+      if (prs.every((pr, i) => pr === current.prs[i])) {
+        if (reconnected) touch()
+        return
+      }
+      try {
+        savedState()
+      } catch (error) {
+        console.error('Chemist skipped a GitHub update:', error.message)
+        return
+      }
+      const next = {...current, prs}
+      if (!changed.length) persist({...state, live: next})
+      else commit([{live: next}, changed.length === 1 ? changed[0] : `GitHub updated ${changed.length} PRs`], 'GitHub')
+    })().catch(error => {
+      console.error('Chemist GitHub refresh failed:', error.message)
+    }).finally(() => {
+      refreshing = null
+    })
+    return refreshing
+  }
+
+  function watch(view) {
+    if (!live) return () => {}
+    reader = view
+    watchers += 1
+    if (watchers === 1) {
+      refresh()
+      poll = setInterval(refresh, pollMs)
+      poll.unref?.()
+    }
+    let open = true
+    return () => {
+      if (!open) return
+      open = false
+      watchers -= 1
+      if (!watchers) {
+        clearInterval(poll)
+        poll = null
+      }
+    }
   }
 
   function decide(input) {
@@ -552,7 +922,9 @@ export function openLab(workspace, id) {
     if (awaitingAnswer) throw new LabError('A decision is already open in Copilot.')
     if (!state.plan) throw new LabError('Describe the experiment in chat first.')
     const {choices} = read()
-    if (!choices.length) throw new LabError('Chemist is preparing the experiment. No decision is needed yet.')
+    if (!choices.length) {
+      throw new LabError(live ? 'Nothing needs a decision right now.' : 'Chemist is preparing the experiment. No decision is needed yet.')
+    }
     awaitingAnswer = true
     try {
       const reply = await select(
@@ -573,6 +945,7 @@ export function openLab(workspace, id) {
       throw new LabError('Choose a participant number from 1 to 3000.')
     }
     if (!state.plan) throw new LabError('Describe the experiment in chat first.')
+    if (live) throw new LabError('Participant previews need a feature flag connection.', 'wrong_step')
     const actor = `staff-${number}`
     const current = assign(actor, enrollment(state))
     const artifact = run.ready ? state.release.deployed : build(state.plan)
@@ -585,7 +958,12 @@ export function openLab(workspace, id) {
 
   schedule()
   return {
-    read, apply, decide, ask, participant, assetDirectory,
+    read, apply, decide, ask, participant, assetDirectory, live,
+    addAsset, setActivity, proposePlan, updatePr, refresh, watch,
+    // Tells the agent once when the person approves a live plan in the canvas.
+    connect(send) {
+      sender = typeof send === 'function' ? send : null
+    },
     readAppearance: () => loadAppearance(preferences),
     saveAppearance(input) {
       const value = appearance(input)

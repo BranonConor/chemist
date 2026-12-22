@@ -192,10 +192,12 @@ body:has(#preferences:popover-open) button {transition: none}
   [data-appearance="system"] .logo.light {display: none}
   [data-appearance="system"] .logo.dark {display: inline}
   [data-appearance="system"] #character img {filter: invert(1)}
+  [data-appearance="system"] .kid {filter: invert(1)}
 }
 [data-appearance="dark"] .logo.light {display: none}
 [data-appearance="dark"] .logo.dark {display: inline}
 [data-appearance="dark"] #character img {filter: invert(1)}
+[data-appearance="dark"] .kid {filter: invert(1)}
 
 #work {flex: 1; padding-bottom: 8px; scroll-padding-block: 8px}
 /* Both page sections share one heading, so spacing and type do the sectioning. */
@@ -391,11 +393,32 @@ details[open]::details-content {
 .pr-meta:not(:has(> :not([hidden]))) {display: none}
 .pr-meta a {font-weight: 550}
 .session {padding: 0 5px; border: 1px dashed var(--rule); border-radius: 4px; font-size: var(--control-text); font-weight: 550; cursor: help}
+/* NanoKid from the idle strip: eight 128px poses, thinking between rest, blink, glance and bubble. */
+.kid {
+  display: block; flex: none; width: 56px; height: 56px;
+  background: url('/idle.svg') 0 0 / 800% 100% no-repeat;
+  animation: think 4.8s step-end infinite;
+}
+.kid.mini {display: inline-block; width: 18px; height: 18px; margin: -2px 0; vertical-align: middle}
+.kid.still {animation: none}
+@keyframes think {
+  0%, 34%, 75%, 100% {background-position-x: 0%}
+  30% {background-position-x: calc(100% / 7)}
+  60% {background-position-x: calc(200% / 7)}
+  86% {background-position-x: calc(500% / 7)}
+}
+#activity {display: flex; align-items: center; gap: 12px; margin: 2px 0 10px}
+#activity strong {font-weight: 600}
+#activity p {margin: 2px 0 0; font-size: .9rem}
+.pr-meta .now {display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600}
+.pr-meta .stale {flex-basis: 100%}
+#github-note {font-size: .9rem}
 .pr .flag {display: flex; align-items: flex-start; gap: 6px; color: var(--danger); font-weight: 550}
 .pr .flag svg {width: 15px; height: 15px; margin-top: 2px}
 #deployments {margin-bottom: 10px}
 #deployments li {display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-block: 4px; font-size: .95rem}
 #deployments span {text-align: right; font-size: .91rem; color: var(--muted)}
+#deployments span[data-tone="danger"] {color: var(--danger)}
 #empty, #comparison {padding-block: 16px}
 #empty {display: flex; align-items: flex-start; gap: 16px}
 #empty svg {overflow: visible}
