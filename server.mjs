@@ -116,6 +116,7 @@ export async function startServer(lab, select) {
         if (req.url === '/appearance') return json(res, lab.saveAppearance(input))
         if (req.url === '/apply') return json(res, view(lab.apply(input, 'Canvas')))
         if (req.url === '/review') return json(res, view(lab.review(input)))
+        if (req.url === '/discussion') return json(res, view(lab.setDiscussion(input, 'Canvas')))
         if (req.url === '/participant') return json(res, lab.participant(input.number))
         if (req.url === '/preview') return json(res, preview(input))
         if (req.url === '/prompt') {

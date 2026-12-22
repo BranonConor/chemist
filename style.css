@@ -93,6 +93,7 @@ button.icon:active {background: var(--hover)}
 button.link:hover, a:hover {text-decoration: underline; text-underline-offset: 3px}
 a {color: inherit; font-weight: 550; text-underline-offset: 3px}
 input[type="number"], #brief input, textarea {background: var(--paper); width: 100%; padding: 5px 9px; font-weight: 400; line-height: 1.45}
+#brief [readonly] {background: var(--soft); color: var(--muted)}
 textarea {resize: vertical}
 summary {list-style: none}
 summary::-webkit-details-marker {display: none}
@@ -387,7 +388,7 @@ details[open]::details-content {
 .evidence .line summary {font-size: .95rem; padding-block: 10px}
 .evidence .line p {font-size: .93rem}
 .evidence button.link {padding: 2px 0; text-decoration: underline; text-underline-offset: 3px}
-#changes {margin: 6px 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--rule)}
+#changes, #cleanup-prs {margin: 6px 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--rule)}
 .pr {display: grid; gap: 3px; padding-block: 9px; border-bottom: 1px solid var(--rule)}
 .pr-head {display: flex; align-items: center; justify-content: space-between; gap: 10px}
 .pr-head strong {min-width: 0; font-size: .95rem; font-weight: 600}
@@ -432,7 +433,14 @@ details[open]::details-content {
 #agent-checks .pending::before {content: "…"; color: var(--muted)}
 #agent-checks a {font-size: .88rem}
 #launch-flags {margin-bottom: 10px}
-#outcomes {gap: 8px; margin-bottom: 10px}
+#outcomes {display: grid; gap: 10px; margin: 0 0 10px; padding: 0; list-style: none}
+#outcomes li {display: grid; justify-items: start; gap: 2px}
+#outcomes p {margin: 0; font-size: .86rem}
+#destination-line {font-size: .93rem}
+/* The approval that leaves this step: what it rests on, then what it authorizes. */
+.gate {display: grid; gap: 4px; margin: 4px 0 10px; padding-top: 8px; border-top: 1px dashed var(--rule)}
+.gate p {margin: 0; font-size: .9rem; text-wrap: pretty}
+.gate[data-ready="false"] #gate-needs {color: var(--muted)}
 /* Reference and Shipped share the card once Copilot captures production. */
 .views {display: grid; gap: 8px}
 .views[data-pair] {grid-template-columns: repeat(2, minmax(0, 1fr))}

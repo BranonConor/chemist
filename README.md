@@ -1,31 +1,29 @@
 # Chemist
 
-Chemist is a Copilot canvas and skill for shipping a few versions of a UI and comparing them, from brief to decision. Describe the experiment in chat, with screenshots or prototype links. Copilot drafts the brief and proposes the PRs, flags and stopping rule. Once you approve, it builds them, verifies them, watches the results and recommends what to do; the canvas shows the progress. One plan, shown as **Experiment method**, follows the work, whether you use chat, the canvas or both.
+Chemist is a Copilot skill and interactive canvas for comparing two or three versions of a UI. Describe the experiment in chat, with screenshots or prototype links. Copilot does the work and updates the canvas as evidence arrives. **You approve each step before the next one starts.** A passing check, a merged PR or a deadline can make a step ready, but cannot approve it.
 
 ## What's real
 
-Every experiment except `findings` is live:
+**Start with `findings` for a rehearsal.** The bundled example compares the **Load more findings** button with a new label and a hint. Its builds, checks, participants, results, Discussion and cleanup PRs are simulated locally. Nothing is posted to GitHub.
 
-- **Copilot does the work:** drafts the brief, plans and sizes the PRs, creates the flags off at 0%, builds the UI with telemetry, runs the verification checks, captures each design in production for your account only, confirms each rollout it reads in your flag tool, checks the results on a schedule and drafts the conclusion. Chemist reads each PR's status from GitHub through the GitHub CLI (`gh`) every minute while the canvas is open.
-- **You make the calls:** approve the plan, judge whether each shipped design looks right, set every rollout percentage in your flag tool, hold or stop it, choose Ship, Keep A or Iterate, and publish the Discussion. Chemist never changes a flag, and Copilot never approves for you.
+**Every other experiment is live**, even in a test repository. The agent uses your available tools and permissions. Approving a build can create real disabled flags and PRs. Approving the follow-up to your decision authorizes a real GitHub Discussion in the repository you choose and cleanup PRs in the affected code repositories. You retain control of targeting, rollout, merges and flag retirement.
 
-`findings` opens the bundled demo: a seeded experiment comparing the **Load more findings** button with a new label and a hint. Its PRs, checks, deployment, 3% and 30% pilot, synthetic staff roster and findings drafts are all simulated, so you can try every step.
+The canvas records progress and decisions, sends handoffs to Copilot and checks linked PRs with `gh pr view` while open. The agent, not the panel, makes external changes. If the agent lacks access, it reports the blocker rather than treating an unconfirmed write as success.
 
 ## The brief
 
-Every experiment has a title, an experiment goal (the `hypothesis` field), a success metric, an audience, where the UI lives, and two or three variants. **A** is Control, always named **Current**: what's live today, so nothing is built for it. **B** and optionally **C** are Experimental. A variant is a name, a one-line description, an optional image and up to eight links: code references for A, design resources such as Figma, Storybook or a replica for B and C. The skill keeps the copy to short plain-language templates; **Edit details** is for tweaks and only enforces length limits.
+Every experiment has a title, an experiment goal (the `hypothesis` field), a success metric, an audience, where the UI lives, and two or three variants. **A** is Control, always named **Current**: what's live today, so nothing is built for it. **B** and optionally **C** are Experimental. A variant is a name, a one-line description, an optional image and up to eight links: code references for A, design resources such as Figma, Storybook or a replica for B and C. The skill keeps the copy to short plain-language templates; **Edit details** is for tweaks and only enforces length limits. Once you approve a live plan, only the title and links can change, so the experiment still tests what you approved.
 
 ## Experiment method
 
-The canvas shows the brief first, then the Experiment method (the five steps below), then Resources: the Designs, Results and History tabs.
+The canvas shows the brief, **Experiment method**, then **Resources** with Designs and Results. The [experimentation skill](skills/chemist/SKILL.md) specifies what to show at the start of work, as results arrive, and when it's your turn.
 
-1. **Build.** While Copilot plans, NanoKid thinks under Build. The plan lists each PR with a size read and what it includes (UI, telemetry, flag), the flags to create and the stopping rule, such as "Stops at 900 people per group or 14 days, whichever comes first; at least 7 days." Large PRs are flagged as too big for one experiment, with a smaller alternative. Nothing is built until you approve; approving in the canvas sends Copilot one message to start. Each PR then shows its GitHub status and who it waits on, the one in progress is marked **Building now**, and each flag shows Planned, Created, off or In code. Build is done when every PR is merged and every flag is created, off.
-2. **Verify.** Copilot's checks: the flags match code, the exposure and success events fire correctly and carry the variant, and an owner-only smoke test lands in telemetry. Any failure blocks. Then Copilot captures each experimental design in production for your account only, and you choose **Looks right** or **Needs changes** on its card in Designs, next to the reference. Needs changes sends the build back with your note.
-3. **Launch.** Chemist recommends starting at 3% and links the flags. You set it in your flag tool; Copilot confirms what it reads there.
-4. **Monitor.** Copilot checks the numbers on a schedule. Results show each design's rate, its difference from A with a 95% interval, guardrails, the split and progress against the stopping rule. Chemist says "Too early to call" until the rule is met, and recommends holding if a guardrail is breached.
-5. **Conclude.** Copilot recommends and drafts the Discussion from your org's template. You choose **Ship**, **Keep A** or **Iterate**, and Copilot plans the cleanup PRs.
-
-In the demo, you approve a 3% pilot, compare unique viewers in Results, hold, expand to 30% or stop, and stopping drafts the findings and cleanup PRs.
+1. **Build.** Approve the proposed PRs, disabled flags and stopping rule before work starts. Follow the current PR, flag links and GitHub status. When the changes have merged and the flags are ready, approve moving to Verify.
+2. **Verify.** Review the flag and telemetry checks, then compare each shipped design with its reference. Choose **Looks right** or **Needs changes** for each. Approve Launch separately.
+3. **Launch.** You set the audience and percentage in the flag tool. Copilot records what it observes. Confirm the rollout before monitoring begins.
+4. **Monitor.** Results show rates, differences with 95% intervals, guardrails and the split. Copilot updates them on an agreed schedule or when you check in. When the stopping rule is met or you stop enrollment, approve moving to Conclude.
+5. **Conclude.** Review the recommendation, results post and cleanup scope, and choose the Discussion repository and category. Then choose **Ship**, **Keep A** or **Iterate**, which also authorizes the post and cleanup PRs. Nothing is posted or opened before that choice, and Iterate never ships a variant.
+6. **Cleanup.** Copilot publishes the results in the selected Discussion category and links the post in Chemist. It opens and tracks cleanup PRs for the decision you made. Review the work and sign off to finish.
 
 ## Your org's paved path
 
@@ -41,9 +39,9 @@ Without the file, Copilot looks for the paved path your repository documents, an
 ## Install and test in a repository
 
 1. From this directory, run `./install.sh`. It copies the runtime to `~/.copilot/extensions/chemist/` with an activation manifest, so the canvas is listed without starting, and adds a short skill at `~/.copilot/skills/chemist/SKILL.md` that tells Copilot when to open Chemist. It respects `COPILOT_HOME`, and you can rerun it to update.
-2. Make sure `gh auth status` succeeds for the repository's host.
-3. Open a Copilot session in a test repository and say something like: “I want to try two versions of the settings save bar in production. Here's today's version and both options,” with the screenshots attached.
-4. Review the brief and the build plan in the canvas, approve the plan, and watch the PRs and flags move. Copilot stops at each of your calls.
+2. Reload extensions or start a new session. Say “Open the Chemist findings rehearsal” to explore the checkpoints without external writes.
+3. For a **live** run, make sure `gh auth status` succeeds for the repository's host and you have access to the flag tool and telemetry. Choose a results repository with Discussions enabled and a category appropriate for the audience.
+4. In the code repository's session, describe the change, for example: “Compare two versions of the settings save bar. Here are today's version and the alternative. Post results to the Experiments category in my team's research repository.” Supply the actual owner/repository and screenshots. Review the proposal before approving any work.
 
 The canvas returns the full playbook ([skills/chemist/SKILL.md](skills/chemist/SKILL.md)) with `get_state`, so the installed skill stays short. Each panel is served on a temporary loopback port. An experiment, its screenshots and the appearance preference live in the session's `files/chemist/` directory. Use the same experiment name to reopen it in that session.
 

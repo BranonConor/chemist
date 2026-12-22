@@ -35,10 +35,73 @@ export function prompt(title, revision) {
 
 export const handoff = 'Chemist, the build plan is approved. Create the flags off, build the PRs in order and report progress here.'
 
+// The person approves every step boundary. Each approval tells the agent what the
+// next step asks of it, and where it must stop again.
+const gateNotes = {
+  verify: {
+    did: 'approved the build',
+    next: 'Run the Verify checks with report_check, then capture each experimental design in production, enabled for ' +
+      'the owner only, with add_asset kind shipped. Stop for their review.',
+    handoff: 'I approved the build. Run the Verify checks and capture each design in production for me.',
+  },
+  launch: {
+    did: 'approved Verify',
+    next: 'Launch is theirs: they set the first rollout in the flag tool. When they say it’s set, read it and record ' +
+      'it with record_rollout, then stop. Don’t change any flag.',
+    handoff: 'I approved Verify. I’ll set the rollout in the flag tool; confirm it once you see it.',
+  },
+  monitor: {
+    did: 'started monitoring',
+    next: 'Read results on a schedule and report them with record_results. Don’t call a winner before the stopping ' +
+      'rule is met, and don’t change any flag.',
+    handoff: 'I started monitoring. Check the results on a schedule and update the canvas.',
+  },
+  conclude: {
+    did: 'moved to Conclude',
+    next: 'Results are frozen. Write your recommendation and the Discussion draft with conclude. Don’t publish ' +
+      'anything or open cleanup PRs until they decide.',
+    handoff: 'I moved to Conclude. Write the recommendation and the Discussion draft.',
+  },
+  done: {
+    did: 'signed off the cleanup',
+    next: 'The experiment is finished. Stop any Chemist check-ins you scheduled.',
+    handoff: 'I signed off the cleanup. The experiment is finished; stop any scheduled check-ins.',
+  },
+}
+
+const list = ids => ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : ids[0] ?? ''
+
+// What each outcome's cleanup PRs do, shown before the person decides and sent to
+// the agent after. variants are the experiment's ids, e.g. ['A', 'B', 'C'].
+export function cleanupPlan(choice, variants) {
+  const experimental = variants.filter(id => id !== 'A')
+  if (choice === 'ship B' || choice === 'ship C') {
+    const shipped = choice.at(-1)
+    return `make ${shipped} the default for everyone and remove ${list(variants.filter(id => id !== shipped))} ` +
+      'and the flag checks'
+  }
+  if (choice === 'keep A') return `keep A and remove ${list(experimental)} and the flag code`
+  return `keep A for everyone and remove ${list(experimental)} and the flag code. No variant ships; the next round ` +
+    'is planned in chat'
+}
+
+export function consequence(choice, variants, destination) {
+  const where = destination ? `${destination.repo} › ${destination.category}` : 'the repo you choose'
+  return `Copilot publishes the Discussion to ${where}, then opens cleanup PRs that ${cleanupPlan(choice, variants)}. ` +
+    'You merge them and retire the flags in your flag tool.'
+}
+
 // What Chemist tells the agent after a person's decision in the canvas (prompt),
 // and what the person can paste in chat when that message can't be sent (handoff).
 export function notice(message, plan) {
   const title = plan?.title ?? 'this experiment'
+  if (message.kind === 'gate') {
+    const note = gateNotes[message.step]
+    return {
+      prompt: `Chemist: the owner ${note.did} for “${title}” (revision ${message.revision}). ${note.next}`,
+      handoff: `Chemist, ${note.handoff}`,
+    }
+  }
   if (message.kind === 'changes') {
     const name = plan?.variants.find(variant => variant.id === message.variant)?.name ?? message.variant
     return {
@@ -48,10 +111,14 @@ export function notice(message, plan) {
       handoff: `Chemist, ${message.variant} needs changes before launch: “${message.note}”. Fix it and capture it again.`,
     }
   }
+  const where = message.destination ? `${message.destination.repo} in “${message.destination.category}”` : 'the chosen repo'
+  const variants = plan?.variants.map(variant => variant.id) ?? ['A', 'B']
   return {
     prompt: `Chemist: the owner chose to ${message.choice} for “${title}” (revision ${message.revision}). ` +
-      'Follow the playbook’s Conclude step: propose the cleanup PRs in chat before opening any, and leave publishing the Discussion to the owner.',
-    handoff: `Chemist, I chose to ${message.choice}. Propose the cleanup PRs.`,
+      `Publish the Discussion draft to ${where} and report it with update_discussion. Then call propose_cleanup and ` +
+      `open the cleanup PRs, which ${cleanupPlan(message.choice, variants)}, reporting each with update_cleanup. ` +
+      'Don’t merge them or change any flag; the owner merges and retires the flags.',
+    handoff: `Chemist, I chose to ${message.choice}. Publish the Discussion to ${where} and open the cleanup PRs.`,
   }
 }
 
@@ -205,22 +272,56 @@ function fact(change) {
   return {id: change.id, title: change.title, ok: ['passing', 'none'].includes(change.checks), detail}
 }
 
+// https only, no credentials, and the /owner/repo/discussions/N shape, on the
+// owner's chosen repo, matched case-insensitively on any GitHub host.
+export function discussionUrl(text, destination) {
+  let url
+  try {
+    url = new URL(text)
+  } catch (error) {
+    if (error instanceof TypeError) return null
+    throw error
+  }
+  const match = /^\/([\w.-]+)\/([\w.-]+)\/discussions\/([1-9]\d{0,9})\/?$/.exec(url.pathname)
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !match) return null
+  if (destination && `${match[1]}/${match[2]}`.toLowerCase() !== destination.repo.toLowerCase()) return null
+  return `https://${url.hostname}/${match[1]}/${match[2]}/discussions/${match[3]}`
+}
+
+// A gate is the person's approval to leave a step. Nothing else moves the stage.
+export const gateSteps = {'to-verify': 'verify', 'to-launch': 'launch', 'to-monitor': 'monitor', 'to-conclude': 'conclude', 'sign-off': 'done'}
+
+function row(pr, active, activity) {
+  const status = !active ? 'planned' : pr.github?.status ?? (pr.url ? 'open' : pr.status ?? 'planned')
+  return {
+    id: pr.id, kind: 'pr', variant: pr.variant ?? null, title: pr.title, detail: pr.summary, size: pr.size ?? null,
+    includes: pr.includes ?? [],
+    flag: pr.size === 'Large' ? 'Too big for one experiment' : null, alternative: pr.smallerAlternative ?? null,
+    linked: pr.url ?? null, number: pr.number ?? null, status, checks: pr.github?.checks ?? null,
+    waiting: active ? pr.github?.waiting ?? waits[status] ?? null : null, note: pr.note ?? null, fixed: false,
+    building: active && activity?.state === 'building' && activity.prId === pr.id && !['merged', 'closed'].includes(status),
+  }
+}
+
+function stageOf(gates, decision) {
+  if (decision) return 'cleanup'
+  if (gates.conclude) return 'conclude'
+  if (gates.monitor) return 'monitor'
+  if (gates.launch) return 'launch'
+  if (gates.verify) return 'verify'
+  return 'build'
+}
+
 // The live counterpart of preparation.progress(): the same run shape, built from
 // what the agent proposed and reported, what GitHub says and what the person chose.
+// Readiness never moves the stage: only the person's approval at each gate does.
 export function liveProgress({plan, live}, now = Date.now()) {
   const activity = present(live?.activity, now)
   const approved = Boolean(plan && live?.approved)
-  const changes = (plan ? live?.prs ?? [] : []).map(pr => {
-    const status = !approved ? 'planned' : pr.github?.status ?? (pr.url ? 'open' : pr.status ?? 'planned')
-    return {
-      id: pr.id, kind: 'pr', variant: pr.variant ?? null, title: pr.title, detail: pr.summary, size: pr.size,
-      includes: pr.includes ?? [],
-      flag: pr.size === 'Large' ? 'Too big for one experiment' : null, alternative: pr.smallerAlternative ?? null,
-      linked: pr.url ?? null, number: pr.number ?? null, status, checks: pr.github?.checks ?? null,
-      waiting: approved ? pr.github?.waiting ?? waits[status] ?? null : null, note: pr.note ?? null, fixed: false,
-      building: approved && activity?.state === 'building' && activity.prId === pr.id && !['merged', 'closed'].includes(status),
-    }
-  })
+  const gates = approved ? live?.gates ?? {} : {}
+  const decision = approved ? live?.decision ?? null : null
+  const stage = stageOf(gates, decision)
+  const changes = (plan ? live?.prs ?? [] : []).map(pr => row(pr, approved, activity))
   const flags = (plan ? live?.flags ?? [] : []).map(flag => ({
     id: flag.id, name: flag.name, purpose: flag.purpose, state: approved ? flag.state ?? 'planned' : 'planned',
     url: flag.url ?? null, note: flag.note ?? null,
@@ -237,38 +338,60 @@ export function liveProgress({plan, live}, now = Date.now()) {
   const review = experimental.map(id => ({
     variant: id, shipped: Boolean(shipped[id]?.image), verdict: parity[id]?.verdict ?? null, note: parity[id]?.note ?? null,
   }))
-  const verified = built && facts.every(item => item.ok) && verification.length > 0 &&
+  const verified = Boolean(gates.verify) && built && facts.every(item => item.ok) && verification.length > 0 &&
     verification.every(check => check.status === 'pass') && review.every(item => item.verdict === 'right')
-  const rollouts = live?.rollouts ?? []
+  const rollouts = gates.launch ? live?.rollouts ?? [] : []
   const launchedAt = rollouts.find(item => item.percent > 0)?.confirmedAt ?? null
   const rollout = rollouts.at(-1) ?? null
-  const launched = approved && Boolean(launchedAt)
+  const launched = Boolean(launchedAt)
   const stopped = launched && rollout.percent === 0
   const rule = live?.stoppingRule ?? null
+  // Results freeze when the person moves to Conclude, so the days stop counting too.
+  const frozen = gates.conclude ? Date.parse(gates.conclude.at) : now
   const monitor = launched ? monitorOf({
     rule, results: live?.results, launchedAt, stopped, variants: (plan?.variants ?? []).map(variant => variant.id),
-  }, now) : null
+  }, frozen) : null
+  const destination = live?.destination ?? null
+  const proposed = Boolean(decision && live?.cleanup?.proposed)
+  const cleanupPrs = proposed ? live.cleanup.prs.map(pr => row(pr, true, activity)) : []
+  const posted = decision ? live?.discussion ?? null : null
+  const discussion = decision ? {
+    status: posted?.status ?? 'waiting', url: posted?.url ?? null, note: posted?.note ?? null, at: posted?.at ?? null, demo: false,
+  } : null
+  const cleaned = Boolean(decision) && discussion.status === 'published' && proposed &&
+    cleanupPrs.every(pr => pr.status === 'merged')
+  const finished = Boolean(gates.done)
   let issue = null
-  if (!launched) {
+  if (stage === 'build' || stage === 'verify') {
     const closed = changes.find(change => change.status === 'closed')
     const broken = flags.find(flag => flag.state === 'error')
     const failed = verification.find(check => check.status === 'fail')
     if (closed) issue = `${closed.title} was closed without merging. Ask Copilot in chat to reopen or replace it.`
     else if (merged && changes.some(change => change.checks === 'failing')) issue = 'Checks failed on a merged PR. Ask Copilot in chat to fix them.'
     else if (broken) issue = `The ${broken.name} flag needs attention${broken.note ? `: ${broken.note}` : ''}. Copilot is fixing it.`
-    else if (sentBack.length) {
+    else if (stage === 'verify' && sentBack.length) {
       const id = sentBack[0]
       issue = `${id} needs changes: “${parity[id].note}”. Copilot is fixing it.`
-    } else if (built && failed) issue = `${failed.label} failed. Copilot fixes it and runs the check again.`
-  } else if (monitor.breach.length && !stopped) {
+    } else if (stage === 'verify' && failed) issue = `${failed.label} failed. Copilot fixes it and runs the check again.`
+  } else if ((stage === 'launch' || stage === 'monitor') && monitor?.breach.length && !stopped) {
     issue = `Guardrail breached: ${monitor.breach.join(', ')}. Hold the rollout in your flag tool; stopping is your call.`
+  } else if (stage === 'cleanup' && !finished) {
+    const closed = cleanupPrs.find(pr => pr.status === 'closed')
+    if (discussion.status === 'failed') {
+      issue = `Publishing the Discussion failed${discussion.note ? `: ${discussion.note}` : ''}. Ask Copilot in chat to retry.`
+    } else if (closed) issue = `${closed.title} was closed without merging. Ask Copilot to reopen it, or to propose the cleanup without it.`
   }
-  const stage = launched ? (monitor.ready ? 'conclude' : 'monitor') : verified ? 'launch' : built ? 'verify' : 'build'
+  const ready = {
+    build: approved && built, verify: verified, launch: launched, monitor: Boolean(monitor?.ready), cleanup: cleaned,
+  }
+  const next = {build: 'to-verify', verify: 'to-launch', launch: 'to-monitor', monitor: 'to-conclude', cleanup: 'sign-off'}
+  const gate = approved && next[stage] && !finished ? {action: next[stage], ready: ready[stage]} : null
   return {
     mode: 'live', stage, approved, proposed: changes.length > 0, surface: plan?.surface ?? null, changes, flags,
     merged, built, deployed: false, ready: false, automatic: false, issue, verified, facts, verification, review,
     stoppingRule: rule, rollout, launchedAt, launched, stopped, monitor,
     launch: {percent: firstPercent, audience: plan?.audience ?? null},
-    conclusion: live?.conclusion ?? null, decision: live?.decision ?? null, activity,
+    conclusion: live?.conclusion ?? null, decision, activity, gates, gate, finished,
+    wrap: {destination, decision, discussion, cleanup: {proposed, prs: cleanupPrs}, cleaned},
   }
 }

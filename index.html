@@ -168,6 +168,11 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
               <ul id="flag-list" aria-label="Feature flags"></ul>
             </div>
             <p class="muted" id="rule" hidden></p>
+            <div class="gate" id="gate" role="group" aria-labelledby="gate-title" hidden>
+              <h3 class="group" id="gate-title"></h3>
+              <p id="gate-needs"></p>
+              <p class="muted" id="gate-effect"></p>
+            </div>
           </div>
         </li>
         <li>
@@ -217,8 +222,19 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           </button>
           <div id="conclude" class="evidence" hidden>
             <p id="conclude-copy"></p>
-            <div class="buttons" id="outcomes" role="group" aria-label="Your decision" hidden></div>
             <button class="link" id="view-drafts">Review drafts</button>
+            <p id="destination-line" hidden><span id="destination-text"></span> <button class="link" id="choose-destination" type="button"></button></p>
+            <ul id="outcomes" role="group" aria-label="Your decision" hidden></ul>
+          </div>
+        </li>
+        <li>
+          <button class="checkpoint" aria-controls="cleanup-step">
+            <span class="badge" aria-hidden="true"><svg class="ring" viewBox="0 0 32 32"><use href="#ring"/></svg><svg class="glyph" viewBox="0 0 26 26"><use href="#step-locked"/></svg><svg class="flick" viewBox="0 0 24 12"><use href="#ticks"/></svg></span>
+            <strong class="inked">Cleanup<svg viewBox="0 0 70 7" preserveAspectRatio="none" aria-hidden="true"><use href="#scribble"/></svg></strong><svg class="dot" viewBox="0 0 10 10" aria-hidden="true"><path class="halo" d="M8.9 4.1c.5 2.5-1.2 4.6-3.6 4.8C2.9 9.1 1.1 7.4 1.1 5.1 1.1 2.7 3 1 5.3 1.1c1.6.1 2.9 1 3.4 2.5"/><path class="core" d="M5.2 3.1c1.1 0 1.9.9 1.8 2-.1 1.2-1 1.9-2.1 1.8C3.8 6.8 3.1 6 3.2 4.9c.1-1 .9-1.8 2-1.8Z"/></svg><span class="status"></span>
+          </button>
+          <div id="cleanup-step" class="evidence" hidden>
+            <p id="cleanup-copy"></p>
+            <ol id="cleanup-prs" aria-label="Discussion and cleanup PRs"></ol>
           </div>
         </li>
       </ol>
@@ -344,8 +360,8 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
           <p class="muted" id="rates-note">Rates use unique viewers, including those who never clicked. Differences are in percentage points (pp).</p>
           <p class="verdict"><b>Inconclusive.</b> Not enough evidence yet to call a winner.</p>
           <div id="report" hidden>
-            <h2>Discussion draft</h2>
-            <p class="muted">Saved here, not published.</p>
+            <h2 id="report-title">Discussion draft</h2>
+            <p class="muted" id="report-note">Saved here, not published.</p>
             <textarea id="draft" rows="8" aria-label="Discussion draft in Markdown" readonly></textarea>
             <div class="buttons">
               <button id="copy">Copy Markdown</button>
@@ -377,11 +393,12 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <div class="decision">
         <button class="link" id="step" type="button">
           <svg class="meter" viewBox="0 0 64 8" aria-hidden="true">
-            <path pathLength="1" d="M1.5 4.6q4.2-1 9.2-.4"/>
-            <path pathLength="1" d="M14.4 4.2q4.4.5 9 .1"/>
-            <path pathLength="1" d="M27.3 4.7q4.4-.9 9.1-.5"/>
-            <path pathLength="1" d="M40.2 4q4.5.6 9.1.2"/>
-            <path pathLength="1" d="M53.1 4.5q4.3-.8 9.3-.3"/>
+            <path pathLength="1" d="M1.5 4.6q3.5-1 7.6-.4"/>
+            <path pathLength="1" d="M12.1 4.2q3.6.5 7.5.1"/>
+            <path pathLength="1" d="M22.7 4.7q3.6-.9 7.5-.5"/>
+            <path pathLength="1" d="M33.3 4q3.7.6 7.5.2"/>
+            <path pathLength="1" d="M43.9 4.5q3.5-.8 7.6-.3"/>
+            <path pathLength="1" d="M54.5 4.3q3.6.7 7.6.1"/>
           </svg>
           <span id="step-label"></span>
         </button>
@@ -460,6 +477,17 @@ FORM: One comparison sheet with a bonded trail of checkpoints in a resizable sid
       <label class="note">What’s different from the design<textarea name="note" rows="2" maxlength="140" required></textarea></label>
       <p id="needs-error" role="alert"></p>
       <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Send to Copilot</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="publish" aria-labelledby="publish-title">
+    <form id="publish-form">
+      <div class="dialog-head"><h2 id="publish-title">Where should the Discussion go?</h2><button type="button" class="icon" data-close aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#cross"/></svg></button></div>
+      <p id="publish-copy" class="muted"></p>
+      <label>Repository<input name="repo" maxlength="140" required autocomplete="off" spellcheck="false" placeholder="owner/name" aria-describedby="publish-copy"></label>
+      <label>Discussion category<input name="category" maxlength="60" required autocomplete="off" placeholder="Learnings"></label>
+      <p id="publish-error" role="alert"></p>
+      <div class="buttons"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Save</button></div>
     </form>
   </dialog>
 

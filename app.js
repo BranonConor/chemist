@@ -16,8 +16,11 @@ let editRevision
 let reportURL
 let jump = null
 let needs = null
+let publishRevision
 let healthKey
-const stageNames = {build: 'Build', verify: 'Verify', launch: 'Launch', monitor: 'Monitor', conclude: 'Conclude'}
+const stageNames = {build: 'Build', verify: 'Verify', launch: 'Launch', monitor: 'Monitor', conclude: 'Conclude', cleanup: 'Cleanup'}
+const outcomeActions = ['ship-B', 'ship-C', 'keep', 'iterate']
+const where = destination => `${destination.repo} › ${destination.category}`
 
 function element(tag, text) {
   const node = document.createElement(tag)
@@ -191,7 +194,29 @@ function liveResults() {
   }
 }
 
+// The Discussion in Results: a draft until Copilot publishes it to the owner's repo.
+function published() {
+  const wrap = state.run.wrap
+  const discussion = wrap?.discussion
+  const status = discussion?.status ?? 'waiting'
+  const demo = state.mode !== 'live'
+  $('#report-title').textContent = status === 'published' ? 'Discussion' : 'Discussion draft'
+  const note = $('#report-note')
+  const destination = wrap?.destination
+  const text = status === 'published' ? `Published to ${where(destination)}.${demo ? ' Simulated; nothing was posted.' : ''}`
+    : status === 'publishing' ? `Publishing to ${where(destination)}…`
+    : status === 'failed' ? 'Publishing failed. Ask Copilot in chat to retry.'
+    : wrap?.decision ? `${demo ? 'Chemist' : 'Copilot'} publishes it to ${where(destination)} next.`
+    : destination ? `Saved here. After your decision it goes to ${where(destination)}.`
+    : 'Saved here, not published.'
+  note.replaceChildren(text)
+  if (discussion?.url) {
+    note.append(' ', reference({label: 'Open Discussion', url: discussion.url}).firstElementChild)
+  }
+}
+
 function results() {
+  published()
   if (state.mode === 'live') return liveResults()
   const result = state.expanded ?? state.pilot
   $('#empty').hidden = Boolean(result)
@@ -221,11 +246,13 @@ function buttons() {
   $('#primary').disabled = $('#stop').disabled = $('#hold').disabled = busy
   // A live build moves with Copilot and GitHub; between decisions there's nothing to press.
   if (state.mode === 'live' && !state.choices.length && !jump) $('#primary').disabled = true
-  for (const button of document.querySelectorAll('.parity button, #outcomes button')) button.disabled = saving
+  for (const button of document.querySelectorAll('.parity button')) button.disabled = saving
+  // An outcome publishes the Discussion, so it waits for a destination.
+  for (const button of document.querySelectorAll('#outcomes button')) button.disabled = saving || !state.run.wrap?.destination
   $('#edit').disabled = busy
   $('#brief [type=submit]').disabled = saving
   $('#chat').disabled = busy || asking
-  $('#chat span').textContent = asking ? 'Waiting…' : state.canPrompt && state.choices.length ? 'Ask in chat' : 'Use chat'
+  $('#chat span').textContent = asking ? 'Waiting…' : state.canPrompt && state.choices.length && !jump ? 'Ask in chat' : 'Use chat'
 }
 
 // Each PR moves draft → review → checks → merged → deployed, then the A/A check runs.
@@ -261,12 +288,17 @@ function livePrompts({run}) {
     verify: ['Chemist, run the Verify checks and capture each design in production for me.'],
     launch: ['Chemist, I set the rollout in the flag tool. Read it and confirm it.'],
     monitor: ['Chemist, check the latest results and update the canvas.'],
-    conclude: run.decision ? ['Chemist, propose the cleanup PRs.'] : ['Chemist, write the conclusion and the Discussion draft.'],
+    conclude: run.wrap.destination ? ['Chemist, write the conclusion and the Discussion draft.']
+      : ['Chemist, write the conclusion and the Discussion draft.', 'Chemist, publish the Discussion to owner/repo in the Learnings category.'],
+    cleanup: run.finished ? ['Chemist, what should we test next?']
+      : run.wrap.discussion?.status !== 'published' ? ['Chemist, publish the Discussion and open the cleanup PRs.']
+      : ['Chemist, how are the cleanup PRs going? Update the canvas.'],
   }[run.stage]
 }
 
 const handoffs = {
   approval: ['Tell Copilot to start', 'Copilot hasn’t heard about the approval yet. Use chat to send it.', 'Plan approved'],
+  gate: ['Tell Copilot to continue', 'Copilot hasn’t heard about your approval yet. Use chat to send it.', 'Approved'],
   changes: ['Tell Copilot what to fix', 'Copilot hasn’t heard what needs to change. Use chat to send it.', 'Changes requested'],
   choice: ['Tell Copilot your choice', 'Copilot hasn’t heard your decision yet. Use chat to send it.', 'Decision saved'],
 }
@@ -302,6 +334,38 @@ function liveTurn(run) {
   return null
 }
 
+// An outcome publishes the Discussion, so the footer first asks where it goes.
+function choosing() {
+  const {run} = state
+  return run.stage === 'conclude' && state.choices.length && !run.wrap?.destination ? openPublish : null
+}
+
+// The wrap-up after the decision: publishing, the cleanup PRs, then sign-off.
+function wrapping(run, silent = false) {
+  const live = state.mode === 'live'
+  const {discussion, cleanup, destination} = run.wrap
+  const actor = live ? 'Copilot' : 'Chemist'
+  const quiet = silent ? 'Copilot hasn’t reported in a while. Ask in chat.' : null
+  if (run.finished) {
+    return {title: 'Experiment finished', reason: live ? 'Retire the flags in your flag tool.' : 'Nothing was posted.', label: 'Signed off', done: null}
+  }
+  if (discussion.status !== 'published') {
+    return {
+      title: `${actor} is publishing the Discussion`, reason: quiet ?? `To ${where(destination)}. Then it opens the cleanup PRs.`,
+      label: 'Publishing…', done: discussion.status === 'publishing' ? 0.2 : 0.05,
+    }
+  }
+  if (!cleanup.proposed) {
+    return {title: `${actor} is opening the cleanup PRs`, reason: quiet ?? 'The Discussion is published.', label: 'Opening PRs…', done: 0.35}
+  }
+  const merged = cleanup.prs.filter(pr => pr.status === 'merged').length
+  return {
+    title: 'Cleanup in progress',
+    reason: quiet ?? `${merged} of ${plural(cleanup.prs.length, 'cleanup PR')} merged.${live ? ' You review and merge them.' : ''}`,
+    label: `${merged} of ${cleanup.prs.length} merged…`, done: 0.4 + 0.6 * merged / Math.max(1, cleanup.prs.length),
+  }
+}
+
 function liveDecision() {
   const {run} = state
   const next = state.choices[0]
@@ -315,16 +379,25 @@ function liveDecision() {
   const flags = run.flags.length
   const created = run.flags.filter(flag => ['created', 'in_code'].includes(flag.state)).length
   const turn = next || run.handoff || run.issue ? null : liveTurn(run)
+  const choose = choosing()
+  const gate = state.gate
   let title, reason, label, done = null
-  jump = turn?.go ?? null
-  if (next?.action === 'build') {
+  jump = choose ?? turn?.go ?? null
+  if (choose) {
+    title = 'Choose where to publish'
+    reason = `Copilot recommends: ${run.conclusion.recommendation}. Choose the repo and category for the Discussion, then decide.`
+    label = 'Choose where to publish'
+  } else if (next?.action === 'build') {
     title = 'Review the build plan'
     reason = large.length
       ? `${names(large)} ${large.length > 1 ? 'look' : 'looks'} too big for one experiment. Check the smaller option before you approve.`
       : `Approve to let Copilot build ${plural(total, 'PR')}${flags ? ` and create ${plural(flags, 'flag')}` : ''} with enrollment off.`
-  } else if (next) {
+  } else if (next && outcomeActions.includes(next.action)) {
     title = 'Your call'
-    reason = `Copilot recommends: ${run.conclusion.recommendation}. Read the Discussion draft in Results, then decide.`
+    reason = `Copilot recommends: ${run.conclusion.recommendation}. ${next.label}: ${next.consequence}`
+  } else if (next) {
+    title = 'Ready for your approval'
+    reason = [gate?.basis, gate?.effect].filter(Boolean).join(' ')
   } else if (turn) {
     ({title, reason, label} = turn)
   } else if (!run.proposed) {
@@ -379,10 +452,8 @@ function liveDecision() {
       : `${progressText(monitor)}. Too early to call.`
     label = monitor.maxDays ? `Day ${monitor.day} of ${monitor.maxDays}…` : 'Watching…'
     done = watched(monitor)
-  } else if (run.decision) {
-    title = `You chose to ${run.decision.choice}`
-    reason = 'Copilot proposes the cleanup PRs in chat. Publishing the Discussion is yours.'
-    label = 'Decided'
+  } else if (run.stage === 'cleanup') {
+    ;({title, reason, label, done} = wrapping(run, silent))
   } else {
     title = 'Ready to conclude'
     reason = 'Copilot is writing its recommendation and the Discussion draft.'
@@ -393,7 +464,7 @@ function liveDecision() {
   $('#reason').textContent = reason
   const primary = $('#primary')
   primary.toggleAttribute('data-busy', done !== null)
-  primary.textContent = next ? next.label : label
+  primary.textContent = next && !jump ? next.label : label
   if (done === null) primary.style.removeProperty('--done')
   else primary.style.setProperty('--done', String(done))
   $('#stop').hidden = $('#hold').hidden = true
@@ -414,10 +485,16 @@ function outcomes() {
   if (list.dataset.key === key) return
   list.dataset.key = key
   list.replaceChildren(...choices.map((choice, index) => {
+    const item = document.createElement('li')
     const button = element('button', index ? choice.label : `${choice.label} · recommended`)
     button.type = 'button'
+    const note = element('p', `Cleanup PRs ${choice.cleanup}.`)
+    note.className = 'muted'
+    note.id = `outcome-${choice.action}`
+    button.setAttribute('aria-describedby', note.id)
     guard(button, () => apply(choice.action, state.revision))
-    return button
+    item.append(button, note)
+    return item
   }))
 }
 
@@ -431,8 +508,11 @@ function decision() {
   $('#shortcut-copy').textContent = 'Type one of these in the chat next to this canvas. Both use the same saved experiment.'
   const next = state.choices[0]
   const last = state.expanded ?? state.pilot
-  const {run, held, percent} = state
+  const {run, held, percent, gate} = state
   const large = run.changes.filter(change => change.flag).map(change => change.id)
+  const choose = choosing()
+  const decide = ['Your call', `Enrollment is off and the findings are saved. ${next?.label}: ${next?.consequence}`]
+  const approve = ['Ready for your approval', [gate?.basis, gate?.effect].filter(Boolean).join(' ')]
   const copy = {
     build: run.issue ? ['Build on hold', run.issue]
       : large.length ? ['Review the build plan', `${names(large)} ${large.length > 1 ? 'look' : 'looks'} too big for one experiment. Check the smaller option before you approve.`]
@@ -446,16 +526,32 @@ function decision() {
     stop: last?.healthy && !run.issue
       ? [held ? `Holding at ${percent}%` : 'Ready to wrap up', 'Stop enrollment and save the findings and cleanup drafts.']
       : ['Rollout on hold', run.issue ?? 'Review the failed checks in Results. You can stop now.'],
-    repeat: ['Enrollment off', 'A new round keeps these drafts with the experiment.'],
+    'to-verify': approve,
+    'to-launch': approve,
+    'sign-off': approve,
+    'ship-B': decide,
+    'ship-C': decide,
+    keep: decide,
+    iterate: decide,
+    repeat: ['Experiment finished', 'A new round keeps these findings with the experiment.'],
   }
-  const [title, reason] = copy[next?.action ?? 'working']
+  const wrap = run.stage === 'cleanup' && !next ? wrapping(run) : null
+  jump = choose
+  const [title, reason] = choose ? ['Choose where to publish', 'Choose the repo and category for the demo Discussion, then decide. Nothing is posted.']
+    : wrap ? [wrap.title, wrap.reason] : copy[next?.action ?? 'working'] ?? approve
   $('#next').textContent = title
   $('#reason').textContent = reason
   const primary = $('#primary')
   primary.toggleAttribute('data-busy', !next)
-  if (next) {
+  if (choose) {
+    primary.textContent = 'Choose where to publish'
+    primary.style.removeProperty('--done')
+  } else if (next) {
     primary.textContent = next.label
     primary.style.removeProperty('--done')
+  } else if (wrap) {
+    primary.textContent = wrap.label
+    primary.style.setProperty('--done', String(wrap.done ?? 1))
   } else {
     const [done, label] = preparing(run)
     primary.textContent = label
@@ -467,6 +563,7 @@ function decision() {
   if (hold) $('#hold').setAttribute('aria-label', hold.label)
   $('#stop').setAttribute('aria-label', 'Stop and draft findings')
   $('#suggestions').replaceChildren(...state.choices.map(choice => element('p', choice.prompt)))
+  outcomes()
   buttons()
 }
 
@@ -578,8 +675,9 @@ function render(next) {
     $('#empty-title').textContent = 'No pilot results yet'
   }
   for (const label of document.querySelectorAll('.demo-only')) label.hidden = live
-  $('#edit-note').textContent = live ? 'A is what’s live today. Saving keeps the build plan.'
-    : 'A is what’s live today. Saving clears the build and its checks.'
+  $('#edit-note').textContent = !live ? 'A is what’s live today. Saving clears the build and its checks.'
+    : locked() ? 'The plan is approved, so only the title and links can change.'
+    : 'A is what’s live today. Saving keeps the build plan.'
   const empty = !state.plan
   $('#connection').hidden = true
   $('#work').hidden = false
@@ -605,6 +703,9 @@ function render(next) {
   $('#feedback').textContent = fromChat ? `${state.history.at(-1).label} in chat.` : ''
   if ($('#editor').open && editRevision !== state.revision) {
     $('#edit-error').textContent = 'The experiment changed. Copy your edits and reopen Edit details before saving.'
+  }
+  if ($('#publish').open && publishRevision !== state.revision) {
+    $('#publish-error').textContent = 'The experiment changed. Reopen this before saving.'
   }
   if ($('#needs').open && needs?.revision !== state.revision) {
     $('#needs-error').textContent = 'The experiment changed. Copy your note and reopen Needs changes before sending.'
@@ -635,9 +736,9 @@ async function apply(action, revision, patch) {
     saving = false
     buttons()
   }
-  if (action === 'build' || state.mode === 'live') focusPlan()
-  else if (action === 'hold') $('#primary').focus()
-  else showTab(home(state), true)
+  if (action === 'hold') $('#primary').focus()
+  else if (state.mode !== 'live' && ['start', 'expand', 'stop', 'repeat'].includes(action)) showTab(home(state), true)
+  else focusPlan()
 }
 
 // A verdict on a variant in production. Needs changes sends the note to Copilot once.
@@ -679,6 +780,43 @@ for (const card of cards) {
   }
 }
 
+function openPublish() {
+  const destination = state.run.wrap?.destination
+  const form = $('#publish-form')
+  form.reset()
+  form.elements.namedItem('repo').value = destination?.repo ?? ''
+  form.elements.namedItem('category').value = destination?.category ?? ''
+  $('#publish-copy').textContent = state.mode === 'live'
+    ? 'Copilot publishes the results here after your final decision, then opens the cleanup PRs. Nothing is posted before then.'
+    : 'In this demo, Chemist only simulates publishing. Nothing is posted.'
+  $('#publish-error').textContent = ''
+  publishRevision = state.revision
+  $('#publish').showModal()
+}
+
+$('#choose-destination').onclick = openPublish
+
+$('#publish-form').onsubmit = async event => {
+  event.preventDefault()
+  if (saving) return
+  const form = $('#publish-form')
+  const value = name => form.elements.namedItem(name).value.replace(/\s+/g, ' ').trim()
+  saving = true
+  buttons()
+  $('#publish-error').textContent = ''
+  try {
+    render(await request('/discussion', {revision: publishRevision, repo: value('repo'), category: value('category')}))
+    $('#publish').close()
+  } catch (error) {
+    $('#publish-error').textContent = error.message
+    return
+  } finally {
+    saving = false
+    buttons()
+  }
+  focusPlan()
+}
+
 $('#needs-form').onsubmit = event => {
   event.preventDefault()
   const note = $('#needs-form').elements.namedItem('note').value.replace(/\s+/g, ' ').trim()
@@ -707,7 +845,7 @@ function guard(button, decide, deciding = () => true) {
 
 for (const button of [$('#primary'), $('#stop'), $('#hold')]) {
   guard(button, revision => apply(button.id === 'primary' ? state.choices[0].action : button.id, revision), () => {
-    if (state.choices.length) return true
+    if (state.choices.length && !jump) return true
     // A live step that's the person's to take outside a decision: go to it.
     if (button.id === 'primary' && jump && !saving) jump()
     return false
@@ -781,7 +919,7 @@ function validate(target) {
 // A live experiment can test one experimental variant or two.
 function showC(present) {
   $('#variant-c').hidden = $('#variant-c').disabled = !present
-  $('#toggle-c').hidden = state.mode !== 'live'
+  $('#toggle-c').hidden = state.mode !== 'live' || locked()
   $('#toggle-c').textContent = present ? 'Remove variant C' : '+ Add variant C'
 }
 
@@ -807,7 +945,13 @@ function fillBrief() {
     numberLinks(variant.id)
   }
   for (const input of $('#brief').querySelectorAll('[name$=".image"]')) validate(input)
+  // An approved live plan keeps what it tests; the title and links stay editable.
+  for (const input of $('#brief').querySelectorAll('[name]')) input.readOnly = input.name !== 'title' && locked()
   editRevision = state.revision
+}
+
+function locked() {
+  return state.mode === 'live' && Boolean(state.run.approved)
 }
 
 // Dismissing keeps unsaved edits for next time, unless the experiment has changed.
@@ -850,7 +994,7 @@ $('#copy-example').onclick = async () => {
 }
 
 $('#chat').onclick = async () => {
-  if (!state.canPrompt || !state.choices.length) return $('#shortcut').showModal()
+  if (!state.canPrompt || !state.choices.length || jump) return $('#shortcut').showModal()
   asking = true
   buttons()
   problem('')

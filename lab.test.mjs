@@ -30,12 +30,28 @@ function fixture(t, {id = 'findings', seed} = {}) {
   return {lab, reopen, file}
 }
 
-function finishPreparation(t, lab) {
+// The owner's Yes in Copilot's native dialog. The step applies once it's answered.
+const yes = (_, options) => options[0]
+const answered = () => new Promise(resolve => setImmediate(resolve))
+
+function settle(t, lab) {
   for (let i = 0; i < 20 && lab.read().run.automatic; i++) t.mock.timers.tick(1000)
-  const ready = lab.read()
-  assert.equal(ready.run.stage, 'launch')
-  assert.equal(ready.percent, 0)
-  return ready
+  return lab.read()
+}
+
+// The demo's simulated work stops at each step: the person approves the build,
+// then Verify, in the canvas.
+function finishPreparation(t, lab) {
+  let current = settle(t, lab)
+  for (const [stage, action] of [['build', 'to-verify'], ['verify', 'to-launch']]) {
+    if (current.run.stage !== stage) continue
+    assert.deepEqual(current.choices.map(choice => choice.action), [action])
+    lab.apply({revision: current.revision, action}, 'Canvas')
+    current = settle(t, lab)
+  }
+  assert.equal(current.run.stage, 'launch')
+  assert.equal(current.percent, 0)
+  return current
 }
 
 function prepare(t, lab) {
@@ -46,7 +62,7 @@ function prepare(t, lab) {
   return ready
 }
 
-test('an approved plan opens, merges and deploys each PR with no owner steps until launch, including after a restart', async t => {
+test('an approved plan opens and merges each PR, then waits for the person before deploying and before launch, including after a restart', async t => {
   t.mock.timers.enable({apis: ['setTimeout']})
   const {lab, reopen, file} = fixture(t)
   let halfway
@@ -56,20 +72,31 @@ test('an approved plan opens, merges and deploys each PR with no owner steps unt
     stages.push(next.run.stage)
     for (const change of next.run.changes) statuses.add(change.status)
     const count = next.run.changes.filter(item => item.status === 'deployed').length
-    if (count && count < next.run.changes.length) halfway ??= readFileSync(file, 'utf8')
+    if (next.run.stage === 'verify' && !count) halfway ??= readFileSync(file, 'utf8')
     if (!next.run.automatic) return
     assert.deepEqual(next.choices, [])
     assert.equal(next.percent, 0)
     assert.throws(() => lab.apply({revision: next.revision, action: 'start'}, 'Canvas'), {code: 'wrong_step'})
   })
-  const result = lab.decide({revision: 0, action: 'build'})
+  const result = lab.decide({revision: 0, action: 'build'}, yes)
+  await answered()
+  const built = settle(t, lab)
+  assert.deepEqual(await result, built)
+  assert.deepEqual([built.run.stage, built.run.merged, built.run.deployed], ['build', true, false])
+  assert.deepEqual(built.choices.map(choice => [choice.action, choice.label]), [['to-verify', 'Approve build']])
+  // Merged PRs never move the step on their own.
+  t.mock.timers.tick(10000)
+  assert.deepEqual(lab.read(), built)
+  assert.deepEqual(reopen().read(), built)
+  assert.throws(() => lab.apply({revision: built.revision, action: 'to-launch'}, 'Canvas'), {code: 'wrong_step'})
   const ready = finishPreparation(t, lab)
-  assert.deepEqual(await result, ready)
   assert.deepEqual([...new Set(stages)], ['build', 'verify', 'launch'])
   assert.deepEqual([...statuses].sort(), ['checks', 'deployed', 'draft', 'failed', 'merged', 'review'])
   assert.deepEqual(ready.run.changes.map(item => [item.id, item.fixed]), [['B', true], ['C', false]])
   assert.ok(ready.history.some(entry => entry.label.includes('Checks failed on the B PR')))
   assert.ok(ready.history.some(entry => entry.label.includes('Copilot pushed a fix to the B PR')))
+  assert.deepEqual(ready.history.filter(entry => entry.source === 'Canvas').map(entry => entry.label),
+    ['Approved the build · moved to Verify', 'Approved Verify · moved to Launch'])
   assert.deepEqual(ready.designs.map(design => design.stage), ['live', 'flag', 'flag'])
   assert.equal(ready.choices[0].action, 'start')
   assert.ok(ready.rehearsal.checks.every(check => check.ok))
@@ -128,7 +155,8 @@ test('a version 1 run opens as A, B and C without rewriting the file until the n
 test('preparation stops without overwriting a changed file or offering a launch', async t => {
   t.mock.timers.enable({apis: ['setTimeout']})
   const {lab, file} = fixture(t)
-  const pending = lab.decide({revision: 0, action: 'build'})
+  const pending = lab.decide({revision: 0, action: 'build'}, yes)
+  await answered()
   const saved = JSON.parse(readFileSync(file, 'utf8'))
   saved.plan.variants[1].name = 'Next page'
   writeFileSync(file, JSON.stringify(saved))
@@ -166,7 +194,8 @@ test('missing merge, mismatched deployment or failed check blocks launch instead
 test('editing mid-build cancels the old work, including the pending chat result', async t => {
   t.mock.timers.enable({apis: ['setTimeout']})
   const {lab} = fixture(t)
-  const running = lab.decide({revision: 0, action: 'build'})
+  const running = lab.decide({revision: 0, action: 'build'}, yes)
+  await answered()
   const edit = lab.apply({revision: lab.read().revision, action: 'edit', patch: {hint: 'One more page'}}, 'Canvas')
   t.mock.timers.tick(10000)
   assert.deepEqual(await running, edit)
@@ -258,13 +287,25 @@ test('chat, canvas and prompted decisions share one document, including the stop
   assert.match(stopped.cleanup[0].body, /New label/)
   assert.doesNotMatch(JSON.stringify([stopped.draft, stopped.cleanup]), /simulat/i)
   assert.deepEqual(reopen().read(), stopped)
-  const next = lab.apply({revision: stopped.revision, action: 'repeat'}, 'Chat')
+  // Stopping only moves to Conclude. The person's outcome also approves the simulated wrap-up.
+  assert.deepEqual(stopped.choices.map(choice => choice.action), ['keep', 'iterate'])
+  assert.throws(() => lab.apply({revision: stopped.revision, action: 'repeat'}, 'Chat'), {code: 'wrong_step'})
+  assert.throws(() => lab.apply({revision: stopped.revision, action: 'keep'}, 'Chat'), {code: 'needs_destination'})
+  t.mock.timers.enable({apis: ['setTimeout']})
+  const routed = lab.setDiscussion({revision: stopped.revision, repo: 'octo-org/experiments', category: 'Learnings'}, 'Canvas')
+  lab.apply({revision: routed.revision, action: 'keep'}, 'Canvas')
+  const cleaned = settle(t, lab)
+  assert.deepEqual(cleaned.choices.map(choice => choice.action), ['sign-off'])
+  const done = lab.apply({revision: cleaned.revision, action: 'sign-off'}, 'Chat')
+  const next = lab.apply({revision: done.revision, action: 'repeat'}, 'Chat')
   assert.equal(next.comparison, null)
   assert.equal(next.rehearsal, null)
-  assert.equal(next.history.at(-2).draft, stopped.draft)
-  assert.deepEqual(next.history.at(-2).cleanup, stopped.cleanup)
+  const stop = next.history.findLast(entry => entry.draft)
+  assert.equal(stop.draft, stopped.draft)
+  assert.deepEqual(stop.cleanup, stopped.cleanup)
   assert.equal(next.run.stage, 'build')
   assert.equal(next.cleanup.length, 0)
+  assert.deepEqual(next.run.wrap.destination, {repo: 'octo-org/experiments', category: 'Learnings'})
 })
 
 test('failed health checks prevent expansion but leave the stop switch available', t => {
@@ -292,17 +333,22 @@ test('two panels on different ports share the pilot, but preview events stay out
     method: 'POST', headers: {Origin: new URL(host.url).origin, 'Content-Type': 'application/json'},
     body: JSON.stringify(input),
   })
-  const verified = new Promise(resolve => {
+  const settled = () => new Promise(resolve => {
     const unsubscribe = lab.subscribe(next => {
       if (next.run.automatic) return
       unsubscribe()
       resolve(next)
     })
   })
+  let waiting = settled()
   const build = await (await post(a, 'apply', {action: 'build', revision: 0})).json()
   assert.equal(build.run.automatic, true)
   assert.equal((await post(b, 'apply', {action: 'start', revision: build.revision})).status, 400)
-  const ready = await verified
+  const built = await waiting
+  waiting = settled()
+  await post(b, 'apply', {action: 'to-verify', revision: built.revision})
+  const verified = await waiting
+  const ready = await (await post(a, 'apply', {action: 'to-launch', revision: verified.revision})).json()
   assert.equal(ready.run.stage, 'launch')
   const {state: pilot} = await (await post(b, 'prompt', {revision: ready.revision})).json()
   assert.equal((await post(a, 'apply', {action: 'start', revision: ready.revision})).status, 409)
@@ -487,6 +533,8 @@ function liveLab(t, id = 'footer-label') {
   return {lab, reopen, file, sent}
 }
 
+const pass = (lab, action) => lab.decide({revision: lab.read().revision, action}, yes)
+
 test('a live experiment takes two or three variants and an agent-proposed plan that only the person approves', async t => {
   const {lab, reopen, sent} = liveLab(t)
   let state = lab.read()
@@ -533,20 +581,21 @@ test('a live experiment takes two or three variants and an agent-proposed plan t
   assert.equal(reopen().read().run.handoff, null)
   assert.throws(() => lab.apply({revision: 5, action: 'build'}, 'Canvas'), {code: 'wrong_step'})
 
-  // A revised plan needs approval again; approving it in chat sends nothing.
+  // A revised plan needs approval again; the owner's own Yes in Copilot's dialog sends nothing.
   state = lab.proposePlan({revision: 5, prs: livePrs.slice(0, 1), ...livePlan})
   assert.equal(state.history.at(-1).label, 'Copilot revised the build plan')
   assert.equal(state.run.approved, false)
-  state = lab.decide({revision: 6, action: 'build'})
+  state = await lab.decide({revision: 6, action: 'build'}, yes)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(sent.length, 1)
   assert.equal(state.run.handoff, null)
+  assert.equal(state.history.at(-1).source, 'Chat')
 })
 
 test('a live PR is linked once, then GitHub owns its status until Build and Verify finish', async t => {
   const {lab} = liveLab(t)
   lab.proposePlan({revision: 1, prs: livePrs, ...livePlan})
-  lab.decide({revision: 2, action: 'build'})
+  await lab.decide({revision: 2, action: 'build'}, yes)
   assert.throws(() => lab.setActivity({state: 'planning'}), {code: 'wrong_step'})
   assert.throws(() => lab.setActivity({state: 'building', prId: 'nope'}))
   let state = lab.setActivity({state: 'building', prId: 'b-label', note: 'Writing the label'})
@@ -596,7 +645,7 @@ async function mergedLab(t) {
   const setup = liveLab(t)
   const {lab} = setup
   lab.proposePlan({revision: 1, prs: livePrs, ...livePlan})
-  lab.decide({revision: 2, action: 'build'})
+  await lab.decide({revision: 2, action: 'build'}, yes)
   const unwatch = lab.watch(() => Promise.resolve({state: 'MERGED', mergedAt: 'x', statusCheckRollup: []}))
   t.after(unwatch)
   lab.updatePr({prId: 'b-label', url: 'https://github.com/o/r/pull/1'})
@@ -617,9 +666,12 @@ async function verifiedLab(t) {
   const setup = await mergedLab(t)
   const {lab, shot} = setup
   lab.updateFlag({flagId: 'enrollment', state: 'created', url: 'https://flags.example.com/enrollment'})
+  await pass(lab, 'to-verify')
   lab.reportCheck({id: 'exposure', label: 'Exposure fires once per viewer', status: 'pass'})
   lab.addAsset({revision: lab.read().revision, variant: 'B', path: shot('b.png'), kind: 'shipped'})
-  const state = lab.review({revision: lab.read().revision, variant: 'B', verdict: 'right'})
+  let state = lab.review({revision: lab.read().revision, variant: 'B', verdict: 'right'})
+  assert.deepEqual([state.run.stage, state.run.verified], ['verify', true])
+  state = await pass(lab, 'to-launch')
   assert.equal(state.run.stage, 'launch')
   return setup
 }
@@ -631,7 +683,16 @@ test('Build needs its flags created off; Verify needs every agent check and the 
   assert.throws(() => lab.updateFlag({flagId: 'enrollment', state: 'created', url: 'javascript:alert(1)'}))
   let state = lab.updateFlag({flagId: 'enrollment', state: 'created', url: 'https://flags.example.com/enrollment'})
   assert.equal(state.history.at(-1).label, 'Flag findings_footer_experiment: Created, off')
-  assert.deepEqual([state.run.built, state.run.stage], [true, 'verify'])
+  // A finished build waits on the person's approval, in the canvas or their own Yes in Copilot.
+  assert.deepEqual([state.run.built, state.run.stage, state.run.gate], [true, 'build', {action: 'to-verify', ready: true}])
+  assert.deepEqual(state.choices.map(choice => choice.action), ['to-verify'])
+  assert.throws(() => lab.reportCheck({id: 'exposure', label: 'Exposure fires once per viewer', status: 'pass'}), /approves the build/)
+  state = lab.apply({revision: state.revision, action: 'to-verify'}, 'Canvas')
+  assert.deepEqual([state.run.stage, state.history.at(-1).label], ['verify', 'Approved the build · moved to Verify'])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /approved the build/i)
+  sent.length = 0
 
   state = lab.reportCheck({id: 'exposure', label: 'Exposure fires once per viewer', status: 'fail', evidence: 'Fired twice on reload'})
   assert.match(state.run.issue, /Exposure fires once per viewer failed/)
@@ -647,64 +708,98 @@ test('Build needs its flags created off; Verify needs every agent check and the 
   assert.throws(() => lab.review({revision: stale, variant: 'B', verdict: 'right'}), {code: 'stale'})
   assert.throws(() => lab.review({revision: state.revision, variant: 'B', verdict: 'changes'}), /what needs to change/)
   state = lab.review({revision: state.revision, variant: 'B', verdict: 'changes', note: 'The label wraps on narrow screens'})
-  assert.deepEqual([state.run.stage, state.run.built], ['build', false])
+  assert.deepEqual([state.run.stage, state.run.built, state.choices], ['verify', false, []])
   assert.match(state.run.issue, /B needs changes/)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(sent.length, 1)
   assert.match(sent[0], /B .*needs changes|wraps on narrow screens/)
   assert.equal(reopen().read().run.handoff, null)
 
-  // A new capture clears the old verdict; Looks right finishes Verify without a message.
+  // A new capture clears the old verdict; Looks right makes Verify ready, and the person moves on.
   state = lab.addAsset({revision: state.revision, variant: 'B', path: shot('b2.png', Buffer.concat([png, Buffer.from([1])])), kind: 'shipped'})
   assert.deepEqual([state.run.stage, state.designs[1].review.verdict], ['verify', null])
   state = lab.review({revision: state.revision, variant: 'B', verdict: 'right'})
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual([state.run.stage, state.run.verified, sent.length], ['launch', true, 1])
+  assert.deepEqual([state.run.stage, state.run.verified, sent.length], ['verify', true, 1])
+  assert.deepEqual(state.choices.map(choice => choice.action), ['to-launch'])
 })
 
-test('only a confirmed rollout opens Monitor, and Conclude waits for the stopping rule before the person decides once', async t => {
+test('a confirmed rollout readies Monitor, and Conclude waits for the stopping rule and the person at each step', async t => {
   const {lab, sent} = await verifiedLab(t)
+  sent.length = 0
   const now = new Date().toISOString()
   const groups = (a, b) => [{variant: 'A', participants: a, conversions: Math.round(a / 10)}, {variant: 'B', participants: b, conversions: Math.round(b / 8)}]
   assert.throws(() => lab.recordResults({at: now, groups: groups(1, 1)}), {code: 'wrong_step'})
   assert.throws(() => lab.recordRollout({percent: 0, confirmedAt: now}), /above 0%/)
   assert.throws(() => lab.recordRollout({percent: 3, confirmedAt: '2999-01-01T00:00:00Z'}), /future/)
+  assert.throws(() => lab.apply({revision: lab.read().revision, action: 'to-monitor'}, 'Canvas'), {code: 'not_ready'})
   let state = lab.recordRollout({percent: 3, audience: 'staff', confirmedAt: now})
-  assert.deepEqual([state.run.stage, state.run.launched, state.history.at(-1).label], ['monitor', true, 'Rollout confirmed at 3% of staff'])
-  assert.throws(() => lab.updateFlag({flagId: 'enrollment', state: 'in_code'}), /running/)
+  // A recorded rollout never starts monitoring by itself.
+  assert.deepEqual([state.run.stage, state.run.launched, state.history.at(-1).label], ['launch', true, 'Rollout confirmed at 3% of staff'])
+  assert.deepEqual(state.choices.map(choice => choice.action), ['to-monitor'])
+  assert.throws(() => lab.recordResults({at: now, groups: groups(1, 1)}), {code: 'wrong_step'})
+  assert.throws(() => lab.updateFlag({flagId: 'enrollment', state: 'in_code'}), /Verify is approved/)
+  state = lab.apply({revision: state.revision, action: 'to-monitor'}, 'Canvas')
+  assert.deepEqual([state.run.stage, state.history.at(-1).label], ['monitor', 'Started monitoring'])
 
   assert.throws(() => lab.recordResults({at: now, groups: groups(1, 1).slice(0, 1)}), /each of A, B/)
   assert.throws(() => lab.recordResults({at: now, groups: [{variant: 'A', participants: 1, conversions: 2}, groups(1, 1)[1]]}), /conversions/)
   state = lab.recordResults({at: now, groups: groups(412, 405), guardrails: [{metric: 'Error rate', value: '0.1%', ok: true}]})
   assert.deepEqual([state.run.monitor.smallest, state.run.monitor.ready, state.run.stage], [405, false, 'monitor'])
   assert.deepEqual(state.choices, [])
+  assert.throws(() => lab.apply({revision: state.revision, action: 'to-conclude'}, 'Canvas'), /Too early to call/)
   const draft = {recommendation: 'ship B', summary: 'B helped.', discussionDraft: '# Learnings'}
   assert.throws(() => lab.conclude({revision: state.revision, ...draft}), /Too early to call/)
 
   state = lab.recordResults({at: now, groups: groups(420, 410), guardrails: [{metric: 'Error rate', value: '2%', ok: false}]})
   assert.match(state.run.issue, /Guardrail breached: Error rate/)
   state = lab.recordRollout({percent: 0, confirmedAt: new Date().toISOString()})
-  assert.deepEqual([state.run.stopped, state.run.stage, state.run.monitor.reason], [true, 'conclude', 'stopped'])
+  // A stopped rollout makes Conclude ready; only the person moves there.
+  assert.deepEqual([state.run.stopped, state.run.stage, state.run.monitor.reason], [true, 'monitor', 'stopped'])
+  assert.deepEqual(state.choices.map(choice => choice.action), ['to-conclude'])
+  assert.throws(() => lab.conclude({revision: state.revision, ...draft}), /Too early to call/)
+  state = await pass(lab, 'to-conclude')
+  assert.equal(state.run.stage, 'conclude')
+  assert.throws(() => lab.recordResults({at: now, groups: groups(500, 500)}), /Results are final/)
   assert.throws(() => lab.conclude({revision: state.revision, ...draft, recommendation: 'ship C'}), /no C/)
   state = lab.conclude({revision: state.revision, ...draft})
   assert.deepEqual(state.choices.map(choice => choice.action), ['ship-B', 'keep', 'iterate'])
+  assert.match(state.choices[0].consequence, /the repo you choose, then opens cleanup PRs that make B the default/)
+  assert.equal(state.choices[0].prompt, 'Chemist, ship B, publish the Discussion and open the cleanup PRs.')
 
+  // The outcome also approves publishing and cleanup, so it needs a destination first.
+  assert.throws(() => lab.apply({revision: state.revision, action: 'ship-B'}, 'Canvas'), {code: 'needs_destination'})
+  assert.deepEqual([state.gate.action, state.gate.ready, state.gate.needs], ['decide', false, 'Choose where the Discussion is published first.'])
+  state = lab.setDiscussion({revision: state.revision, repo: 'octo-org/experiments', category: 'Learnings'}, 'Canvas')
+  assert.match(state.choices[0].consequence, /octo-org\/experiments › Learnings/)
+  // The Method shows what the decision rests on and authorizes before anyone decides.
+  assert.equal(state.gate.ready, true)
+  assert.match(state.gate.basis, /Copilot recommends: ship B\. Publishing to octo-org\/experiments › Learnings/)
+  assert.match(state.gate.effect, /publishes the Discussion, then opens the cleanup PRs/)
+  assert.doesNotMatch(JSON.stringify([state.gate, state.choices]), /simulat/i)
   state = lab.apply({revision: state.revision, action: 'ship-B'}, 'Canvas')
-  assert.equal(state.run.decision.choice, 'ship B')
+  assert.deepEqual([state.run.decision.choice, state.run.stage], ['ship B', 'cleanup'])
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(sent.length, 1)
-  assert.match(sent[0], /chose to ship B/)
+  // Canvas approvals tell Copilot once each: Start monitoring, then Ship B.
+  assert.equal(sent.length, 2)
+  assert.match(sent.at(-1), /chose to ship B/)
+  assert.match(sent.at(-1), /octo-org\/experiments/)
   assert.throws(() => lab.apply({revision: state.revision - 1, action: 'keep'}, 'Canvas'), {code: 'stale'})
   assert.deepEqual(state.choices, [])
+  assert.throws(() => lab.setDiscussion({revision: state.revision, repo: 'octo-org/other', category: 'Learnings'}), /final/)
 })
 
-test('an outcome chosen in chat is recorded without messaging Copilot', async t => {
+test('an outcome confirmed in Copilot’s dialog is recorded without messaging Copilot', async t => {
   const {lab, sent} = await verifiedLab(t)
+  sent.length = 0
   lab.recordRollout({percent: 3, confirmedAt: new Date().toISOString()})
-  let state = lab.recordRollout({percent: 0, confirmedAt: new Date().toISOString()})
+  await pass(lab, 'to-monitor')
+  lab.recordRollout({percent: 0, confirmedAt: new Date().toISOString()})
+  let state = await pass(lab, 'to-conclude')
   state = lab.conclude({revision: state.revision, recommendation: 'keep A', summary: 'No clear change.', discussionDraft: '# Learnings'})
   assert.equal(state.choices[0].action, 'keep')
-  state = lab.decide({revision: state.revision, action: 'keep'})
+  lab.setDiscussion({revision: state.revision, repo: 'octo-org/experiments', category: 'Learnings'})
+  state = await pass(lab, 'keep')
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual([state.run.decision.choice, state.run.handoff, sent.length], ['keep A', null, 0])
 })
@@ -719,7 +814,8 @@ test('a live run saved before flags and checks existed still opens, unchanged on
   const text = JSON.stringify(saved, null, 2)
   writeFileSync(file, text)
   const state = reopen().read()
-  assert.deepEqual([state.run.stage, state.run.flags, state.run.verification, state.run.launched], ['verify', [], [], false])
+  assert.deepEqual([state.run.stage, state.run.flags, state.run.verification, state.run.launched], ['build', [], [], false])
+  assert.deepEqual(state.run.gate, {action: 'to-verify', ready: true})
   assert.equal(readFileSync(file, 'utf8'), text)
   assert.equal(lab.read().revision, 1)
 })
@@ -755,7 +851,8 @@ test('the activation manifest declares every action with lab’s limits', () => 
   const [canvas] = manifest.canvases
   assert.deepEqual(canvas.actions.map(action => action.name),
     ['get_state', 'edit_brief', 'add_asset', 'set_activity', 'propose_plan', 'update_pr', 'update_flag', 'report_check',
-      'record_rollout', 'record_results', 'conclude', 'decide', 'inspect_participant'])
+      'record_rollout', 'record_results', 'conclude', 'set_discussion', 'update_discussion', 'propose_cleanup',
+      'update_cleanup', 'decide', 'inspect_participant'])
   const props = name => canvas.actions.find(action => action.name === name).inputSchema.properties
   assert.deepEqual(props('decide').action.enum, Object.keys(steps))
   assert.equal(props('edit_brief').title.maxLength, limits.title)
@@ -768,4 +865,266 @@ test('the activation manifest declares every action with lab’s limits', () => 
   assert.equal(props('update_flag').percent, undefined)
   assert.equal(props('conclude').discussionDraft.maxLength, limits.discussion)
   assert.doesNotMatch(JSON.stringify(manifest), /:null[,}\]]/)
+})
+
+test('a live gate passes only on the owner’s own Yes in Copilot’s dialog, never on a bare tool call', async t => {
+  const {lab, sent} = liveLab(t)
+  lab.proposePlan({revision: 1, prs: livePrs, ...livePlan})
+  const input = {revision: 2, action: 'build'}
+  await assert.rejects(lab.decide(input), {code: 'needs_canvas'})
+  await assert.rejects(lab.decide(input, () => { throw new Error('No dialog here') }), {code: 'needs_canvas'})
+  for (const reply of ['Not now', null, 'Approve']) await assert.rejects(lab.decide(input, () => reply), {code: 'declined'})
+  let asks = 0
+  await assert.rejects(lab.decide({revision: 2, action: 'to-verify'}, () => asks++), {code: 'wrong_step'})
+  assert.deepEqual([asks, lab.read().revision, lab.read().run.approved], [0, 2, false])
+
+  // One dialog at a time, and an answer can't outlive a change made while it was open.
+  let asked, answer
+  const open = lab.decide(input, (message, options) => {
+    asked = [message, options]
+    return new Promise(resolve => { answer = () => resolve(options[0]) })
+  })
+  await assert.rejects(lab.decide(input, yes), {code: 'busy'})
+  assert.deepEqual(asked, ['Chemist · Findings footer: load more label — Approve the build plan? Copilot builds 2 PRs with every flag off.',
+    ['Approve plan', 'Not now']])
+  lab.apply({revision: 2, action: 'edit', patch: {audience: 'Staff on the findings team'}}, 'Canvas')
+  answer()
+  await assert.rejects(open, {code: 'stale'})
+  assert.equal(lab.read().run.approved, false)
+  assert.equal(sent.length, 0)
+})
+
+test('an approved live brief is the owner’s: Copilot can’t edit it, and the canvas keeps what it tests', async t => {
+  const {lab} = liveLab(t)
+  // Intake edits before approval keep working, even after a proposed plan.
+  let state = lab.apply({revision: 1, action: 'edit', patch: {audience: 'Staff on the findings team'}}, 'Chat')
+  state = lab.proposePlan({revision: state.revision, prs: livePrs, ...livePlan})
+  state = lab.apply({revision: state.revision, action: 'edit', patch: {surface: 'Findings list footer, page 1'}}, 'Chat')
+  state = await pass(lab, 'build')
+  const approved = state
+  assert.throws(() => lab.apply({revision: state.revision, action: 'edit', patch: {title: 'Renamed'}}, 'Chat'),
+    {code: 'wrong_step', message: /approved this plan.*Stop and ask them to edit the details in the Chemist canvas/})
+  const added = {id: 'C', name: 'Hint', description: 'Adds a hint above the button.'}
+  for (const patch of [{hypothesis: 'Something else.'}, {goal: 'Clicks.'}, {audience: 'Everyone'}, {surface: 'Elsewhere'},
+    {variants: [added]}, {variants: [{id: 'B', description: 'A different design.'}]}, {variants: [{id: 'B', name: 'New name'}]},
+    {variants: [{id: 'B', image: 'https://example.com/b.png'}]}]) {
+    assert.throws(() => lab.apply({revision: state.revision, action: 'edit', patch}, 'Canvas'),
+      {code: 'wrong_step', message: /only the title and links can change/})
+  }
+  assert.deepEqual(lab.read(), approved)
+  // The owner can still rename it or add links, and the approval stands.
+  state = lab.apply({revision: state.revision, action: 'edit',
+    patch: {title: 'Footer label', variants: [{id: 'B', links: [{label: 'Design', url: 'https://example.com/design'}]}]}}, 'Canvas')
+  assert.deepEqual([state.plan.title, state.plan.variants[1].links.length, state.run.approved, state.run.stage], ['Footer label', 1, true, 'build'])
+})
+
+test('a demo step asked from chat also needs the owner’s Yes in Copilot’s dialog, while canvas clicks work as before', async t => {
+  const {lab} = fixture(t)
+  const input = {revision: 0, action: 'build'}
+  await assert.rejects(lab.decide(input), {code: 'needs_canvas'})
+  await assert.rejects(lab.decide(input, () => { throw new Error('No dialog here') }), {code: 'needs_canvas'})
+  for (const reply of ['Not now', null]) await assert.rejects(lab.decide(input, () => reply), {code: 'declined'})
+  let asked, answer
+  const open = lab.decide(input, (message, options) => {
+    asked = options
+    return new Promise(resolve => { answer = () => resolve(options[0]) })
+  })
+  await assert.rejects(lab.decide(input, yes), {code: 'busy'})
+  assert.deepEqual(asked, ['Approve plan', 'Not now'])
+  lab.apply({revision: 0, action: 'edit', patch: {hint: 'One more page'}}, 'Canvas')
+  answer()
+  await assert.rejects(open, {code: 'stale'})
+  assert.equal(lab.read().run.automatic, false)
+
+  // The stopped wrap-up: neither a bare keep nor a bare sign-off passes without the owner.
+  let state = prepare(t, lab)
+  state = lab.apply({revision: state.revision, action: 'start'}, 'Canvas')
+  state = lab.apply({revision: state.revision, action: 'stop'}, 'Canvas')
+  state = lab.setDiscussion({revision: state.revision, repo: 'octo-org/experiments', category: 'Learnings'}, 'Chat')
+  await assert.rejects(lab.decide({revision: state.revision, action: 'keep'}), {code: 'needs_canvas'})
+  await assert.rejects(lab.decide({revision: state.revision, action: 'keep'}, () => 'Not now'), {code: 'declined'})
+  assert.equal(lab.read().run.wrap.decision, null)
+  t.mock.timers.enable({apis: ['setTimeout']})
+  const kept = lab.decide({revision: state.revision, action: 'keep'}, yes)
+  await answered()
+  state = settle(t, lab)
+  assert.deepEqual(await kept, state)
+  assert.deepEqual(state.choices.map(choice => choice.action), ['sign-off'])
+  await assert.rejects(lab.decide({revision: state.revision, action: 'sign-off'}), {code: 'needs_canvas'})
+  state = await lab.decide({revision: state.revision, action: 'sign-off'}, yes)
+  assert.equal(state.run.finished, true)
+})
+
+test('demo prompts to paste in chat rehearse the wrap-up and never ask Copilot to post or open PRs', t => {
+  const {lab} = fixture(t)
+  const prompts = new Map()
+  const collect = state => { for (const choice of state.choices) prompts.set(choice.action, choice.prompt) }
+  lab.subscribe(collect)
+  collect(lab.read())
+  let state = prepare(t, lab)
+  state = lab.apply({revision: state.revision, action: 'start'}, 'Canvas')
+  state = lab.apply({revision: state.revision, action: 'stop'}, 'Canvas')
+  state = lab.setDiscussion({revision: state.revision, repo: 'octo-org/experiments', category: 'Learnings'}, 'Canvas')
+  collect(state)
+  t.mock.timers.enable({apis: ['setTimeout']})
+  lab.apply({revision: state.revision, action: 'keep'}, 'Canvas')
+  state = settle(t, lab)
+  state = lab.apply({revision: state.revision, action: 'sign-off'}, 'Canvas')
+  assert.deepEqual([...prompts.keys()].sort(),
+    ['build', 'expand', 'hold', 'iterate', 'keep', 'repeat', 'sign-off', 'start', 'stop', 'to-launch', 'to-verify'])
+  for (const prompt of prompts.values()) assert.doesNotMatch(prompt, /publish|open|merge|cleanup PR/i)
+  assert.equal(prompts.get('keep'), 'Chemist, keep A. This is a rehearsal, so only simulate the wrap-up and post nothing.')
+  assert.equal(prompts.get('iterate'), 'Chemist, iterate and keep A for now. This is a rehearsal, so only simulate the wrap-up and post nothing.')
+})
+
+test('the Discussion destination is the owner’s: validated, never defaulted, final once they decide', t => {
+  const {lab, reopen} = liveLab(t)
+  assert.equal(lab.read().run.wrap.destination, null)
+  for (const repo of ['experiments', 'https://github.com/o/r', 'o/r/x', '', 'o /r']) {
+    assert.throws(() => lab.setDiscussion({revision: 1, repo, category: 'Learnings'}), /owner\/name/)
+  }
+  assert.throws(() => lab.setDiscussion({revision: 1, repo: 'o/r', category: ' '}), /category/)
+  assert.throws(() => lab.setDiscussion({revision: 0, repo: 'o/r', category: 'Learnings'}), {code: 'stale'})
+  let state = lab.setDiscussion({revision: 1, repo: ' octo-org/experiments ', category: 'Learnings'}, 'Canvas')
+  assert.deepEqual(state.run.wrap.destination, {repo: 'octo-org/experiments', category: 'Learnings'})
+  assert.deepEqual(state.history.at(-1), {...state.history.at(-1), label: 'Discussion goes to octo-org/experiments › Learnings', source: 'Canvas'})
+  assert.equal(lab.setDiscussion({revision: 2, repo: 'octo-org/experiments', category: 'Learnings'}).revision, 2)
+  state = lab.setDiscussion({revision: 2, repo: 'octo-org/experiments', category: 'Ideas'})
+  assert.deepEqual(reopen().read().run.wrap.destination, {repo: 'octo-org/experiments', category: 'Ideas'})
+  // Nothing about the wrap-up runs before Conclude.
+  for (const write of [
+    () => lab.updateDiscussion({status: 'publishing'}),
+    () => lab.proposeCleanup({prs: []}),
+    () => lab.updateCleanup({prId: 'x', status: 'building'}),
+  ]) assert.throws(write, {code: 'wrong_step'})
+})
+
+// Takes a verified live run through the person's gates to Conclude with a recommendation.
+async function concludedLab(t, recommendation = 'keep A') {
+  const setup = await verifiedLab(t)
+  const {lab} = setup
+  lab.recordRollout({percent: 3, confirmedAt: new Date().toISOString()})
+  await pass(lab, 'to-monitor')
+  lab.recordRollout({percent: 0, confirmedAt: new Date().toISOString()})
+  const state = await pass(lab, 'to-conclude')
+  lab.conclude({revision: state.revision, recommendation, summary: 'No clear change.', discussionDraft: '# Learnings'})
+  lab.setDiscussion({revision: lab.read().revision, repo: 'octo-org/experiments', category: 'Learnings'})
+  setup.sent.length = 0
+  return setup
+}
+
+test('Iterate keeps A: Copilot publishes, opens cleanup tracked apart from the build, and the owner signs off', async t => {
+  const {lab, reopen, sent} = await concludedLab(t, 'iterate')
+  let state = lab.read()
+  const iterate = state.choices.find(choice => choice.action === 'iterate')
+  assert.match(iterate.consequence, /^Copilot publishes the Discussion to octo-org\/experiments › Learnings, then opens cleanup PRs that keep A for everyone and remove B and the flag code\. No variant ships/)
+  state = lab.apply({revision: state.revision, action: 'iterate'}, 'Canvas')
+  assert.deepEqual([state.run.stage, state.run.wrap.discussion.status, state.run.wrap.cleanup.proposed], ['cleanup', 'waiting', false])
+  assert.deepEqual(state.run.gate, {action: 'sign-off', ready: false})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /chose to iterate .*octo-org\/experiments in “Learnings”.*keep A for everyone.*Don’t merge them/)
+
+  assert.throws(() => lab.updateDiscussion({status: 'published', url: 'https://github.com/octo-org/other/discussions/4'}), /octo-org\/experiments\/discussions/)
+  lab.updateDiscussion({status: 'failed', note: 'Discussions are off in that repo'})
+  assert.match(lab.read().run.issue, /Publishing the Discussion failed: Discussions are off/)
+  lab.updateDiscussion({status: 'publishing'})
+  state = lab.updateDiscussion({status: 'published', url: 'https://github.com/Octo-Org/Experiments/discussions/12'})
+  assert.equal(state.run.wrap.discussion.url, 'https://github.com/Octo-Org/Experiments/discussions/12')
+  assert.equal(lab.updateDiscussion({status: 'published', url: 'https://github.com/Octo-Org/Experiments/discussions/12'}).revision, state.revision)
+  assert.throws(() => lab.updateDiscussion({status: 'published', url: 'https://github.com/octo-org/experiments/discussions/13'}), /final/)
+
+  const cleanup = [
+    {id: 'remove-b', title: 'chore(findings): remove the B label', summary: 'Removes B and its flag checks.', variant: 'B'},
+    {id: 'events', title: 'chore(findings): remove experiment events', summary: 'Removes the experiment-only events.'},
+  ]
+  assert.throws(() => lab.proposeCleanup({prs: [{...cleanup[0], variant: 'C'}]}), /variant/)
+  state = lab.proposeCleanup({prs: cleanup})
+  assert.equal(state.history.at(-1).label, 'Copilot is opening 2 cleanup PRs')
+  assert.equal(lab.proposeCleanup({prs: cleanup}).revision, state.revision)
+  const views = {'https://github.com/o/r/pull/9': {state: 'OPEN', statusCheckRollup: []}}
+  const reads = []
+  const unwatch = lab.watch(url => {
+    reads.push(url)
+    return Promise.resolve(views[url])
+  })
+  t.after(unwatch)
+  lab.updateCleanup({prId: 'remove-b', url: 'https://github.com/o/r/pull/9', number: 9})
+  await lab.refresh()
+  state = lab.read()
+  // Settled build PRs aren't read again, and cleanup status never touches the build's.
+  assert.deepEqual(reads, ['https://github.com/o/r/pull/9'])
+  assert.deepEqual(state.run.changes.map(change => change.status), ['merged', 'merged'])
+  assert.deepEqual(state.run.wrap.cleanup.prs.map(pr => pr.status), ['review', 'planned'])
+  assert.deepEqual(state.run.gate, {action: 'sign-off', ready: false})
+  assert.throws(() => lab.apply({revision: state.revision, action: 'sign-off'}, 'Canvas'), {code: 'not_ready'})
+
+  // Dropping the second PR keeps the first one's link; once it merges, cleanup is ready but waits for the owner.
+  lab.proposeCleanup({prs: cleanup.slice(0, 1)})
+  views['https://github.com/o/r/pull/9'] = {state: 'MERGED', mergedAt: 'x', statusCheckRollup: []}
+  await lab.refresh()
+  state = reopen().read()
+  assert.deepEqual([state.run.wrap.cleanup.prs[0].linked, state.run.wrap.cleaned, state.run.stage], ['https://github.com/o/r/pull/9', true, 'cleanup'])
+  assert.deepEqual(state.choices.map(choice => choice.action), ['sign-off'])
+  state = await pass(lab, 'sign-off')
+  assert.deepEqual([state.run.finished, state.choices, state.run.gate], [true, [], null])
+  assert.equal(state.history.at(-1).label, 'Signed off the cleanup · finished')
+  assert.throws(() => lab.updateCleanup({prId: 'remove-b', note: 'Late'}), /finished/)
+  assert.throws(() => lab.apply({revision: state.revision, action: 'edit', patch: {audience: 'Everyone'}}, 'Canvas'), /finished/)
+})
+
+test('no cleanup is a valid answer once the owner keeps A', async t => {
+  const {lab} = await concludedLab(t)
+  lab.apply({revision: lab.read().revision, action: 'keep'}, 'Canvas')
+  lab.updateDiscussion({status: 'published', url: 'https://github.com/octo-org/experiments/discussions/3'})
+  const state = lab.proposeCleanup({prs: []})
+  assert.equal(state.history.at(-1).label, 'No cleanup PRs needed')
+  assert.deepEqual([state.run.wrap.cleaned, state.choices.map(choice => choice.action)], [true, ['sign-off']])
+})
+
+test('the stopped demo reads unchanged, then rehearses the wrap-up offline with a gate at each step', async t => {
+  const {lab, file, reopen} = fixture(t)
+  const ready = prepare(t, lab)
+  lab.apply({revision: ready.revision, action: 'start'}, 'Canvas')
+  lab.apply({revision: lab.read().revision, action: 'stop'}, 'Canvas')
+  // A run saved before this round has no gates or wrap-up.
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  delete saved.gates
+  delete saved.wrap
+  const text = JSON.stringify(saved, null, 2)
+  writeFileSync(file, text)
+  const old = reopen()
+  let state = old.read()
+  assert.deepEqual([state.run.stage, state.run.wrap.destination, state.choices.map(choice => choice.action)], ['conclude', null, ['keep', 'iterate']])
+  assert.match(state.choices[0].consequence, /^Chemist simulates publishing the Discussion to the repo you choose/)
+  assert.deepEqual([state.gate.action, state.gate.ready], ['decide', false])
+  await assert.rejects(old.decide({revision: saved.revision, action: 'ship-B'}), {code: 'wrong_step'})
+  await assert.rejects(old.decide({revision: saved.revision, action: 'keep'}), {code: 'needs_destination'})
+  assert.equal(readFileSync(file, 'utf8'), text)
+
+  t.mock.timers.enable({apis: ['setTimeout']})
+  old.setDiscussion({revision: saved.revision, repo: 'octo-org/experiments', category: 'Learnings'}, 'Canvas')
+  const kept = old.decide({revision: saved.revision + 1, action: 'keep'}, yes)
+  await answered()
+  t.mock.timers.tick(1000)
+  const midway = readFileSync(file, 'utf8')
+  assert.equal(JSON.parse(midway).wrap.discussion.status, 'publishing')
+  const finished = settle(t, old)
+  assert.equal((await kept).revision <= finished.revision, true)
+  // A restart mid wrap-up resumes from the saved step.
+  writeFileSync(file, midway)
+  const resumed = reopen()
+  assert.equal(resumed.read().run.automatic, true)
+  state = settle(t, resumed)
+  assert.deepEqual(state.history.map(entry => entry.label), finished.history.map(entry => entry.label))
+  assert.deepEqual(state.run.wrap.cleanup.prs.map(pr => pr.status), ['merged', 'merged'])
+  assert.deepEqual([state.run.wrap.discussion.status, state.run.wrap.discussion.demo, state.run.wrap.discussion.url], ['published', true, null])
+  assert.ok(state.history.some(entry => entry.label === 'Published the Discussion (simulated) · Opened 2 cleanup PRs'))
+  assert.deepEqual(state.choices.map(choice => choice.action), ['sign-off'])
+  t.mock.timers.tick(10000)
+  assert.deepEqual(resumed.read().choices.map(choice => choice.action), ['sign-off'])
+  state = resumed.apply({revision: state.revision, action: 'sign-off'}, 'Canvas')
+  assert.deepEqual([state.run.finished, state.choices.map(choice => choice.action)], [true, ['repeat']])
+  state = resumed.apply({revision: state.revision, action: 'repeat'}, 'Canvas')
+  assert.deepEqual([state.run.stage, state.run.wrap.destination], ['build', {repo: 'octo-org/experiments', category: 'Learnings'}])
 })

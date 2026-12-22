@@ -57,7 +57,7 @@ test('a missing or signed-out GitHub CLI reads as not connected, without a shell
   assert.match(calls[0].options.env.PATH, /\/opt\/homebrew\/bin/)
 })
 
-test('Build waits on every PR merging, Verify on green checks, and quiet agents read as stale', () => {
+test('Build and Verify become ready on merged PRs and green checks but move only on approval; quiet agents read as stale', () => {
   const plan = {surface: 'Footer'}
   const at = '2025-01-01T00:00:00Z'
   const prs = [
@@ -78,7 +78,11 @@ test('Build waits on every PR merging, Verify on green checks, and quiet agents 
   assert.equal(building.activity.silent, true)
 
   const merged = prs.map(pr => ({...pr, github: {status: 'merged', checks: pr.id === 'c' ? 'pending' : 'passing', waiting: null}}))
-  const verifying = liveProgress({plan, live: {prs: merged, approved}})
+  // Merged PRs make Build ready; only the person's approval moves to Verify.
+  const built = liveProgress({plan, live: {prs: merged, approved}})
+  assert.deepEqual([built.stage, built.gate], ['build', {action: 'to-verify', ready: true}])
+  const gates = {verify: {revision: 4, at, source: 'Canvas'}}
+  const verifying = liveProgress({plan, live: {prs: merged, approved, gates}})
   assert.equal(verifying.stage, 'verify')
   assert.deepEqual(verifying.facts.map(item => item.detail), ['Merged · checks passed', 'Merged · checks still running'])
   const green = {
@@ -86,16 +90,22 @@ test('Build waits on every PR merging, Verify on green checks, and quiet agents 
     live: {prs: merged.map(pr => ({...pr, github: {...pr.github, checks: 'none'}})), approved,
       flags: [{id: 'enrollment', name: 'footer_experiment', purpose: 'enrollment', state: 'planned'}]},
   }
-  assert.deepEqual([liveProgress(green).merged, liveProgress(green).stage], [true, 'build'])
+  assert.deepEqual([liveProgress(green).merged, liveProgress(green).stage, liveProgress(green).gate.ready], [true, 'build', false])
   green.live.flags[0].state = 'created'
+  assert.deepEqual([liveProgress(green).stage, liveProgress(green).gate.ready], ['build', true])
+  green.live.gates = gates
   assert.equal(liveProgress(green).stage, 'verify')
   green.live.checks = [{id: 'exposure', label: 'Exposure fires once', status: 'pass'}]
   green.live.shipped = {B: {image: 'b-shipped-12345678.png'}}
   assert.deepEqual(liveProgress(green).review, [{variant: 'B', shipped: true, verdict: null, note: null}])
-  assert.equal(liveProgress(green).stage, 'verify')
+  assert.deepEqual([liveProgress(green).stage, liveProgress(green).gate.ready], ['verify', false])
   green.live.parity = {B: {verdict: 'right'}}
+  const verified = liveProgress(green)
+  assert.deepEqual([verified.stage, verified.verified, verified.gate], ['verify', true, {action: 'to-launch', ready: true}])
+  green.live.gates = {...gates, launch: {revision: 5, at, source: 'Canvas'}}
   const done = liveProgress(green)
   assert.deepEqual([done.stage, done.verified, done.launched, done.deployed], ['launch', true, false, false])
+  assert.deepEqual(done.gate, {action: 'to-monitor', ready: false})
   assert.equal(done.launch.percent, 3)
 })
 

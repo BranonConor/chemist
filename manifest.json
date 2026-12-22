@@ -32,7 +32,7 @@
         },
         {
           "name": "edit_brief",
-          "description": "Draft or edit the brief: title, hypothesis (shown as Experiment goal), goal (success metric), audience, surface and variants A (Control), B and optional C (Experimental) with their image and links. Partial updates are fine.",
+          "description": "Draft or edit the brief: title, hypothesis (shown as Experiment goal), goal (success metric), audience, surface and variants A (Control), B and optional C (Experimental) with their image and links. Partial updates are fine. Once the owner approves a live plan the brief is theirs: this returns wrong_step, so stop and ask them to edit the details in the canvas.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -263,7 +263,7 @@
         },
         {
           "name": "set_activity",
-          "description": "Live experiments only. Show what Copilot is doing under Build: planning while sizing the PRs, building with the PR id in progress, idle when waiting or done.",
+          "description": "Live experiments only. Show what Copilot is doing: planning while sizing the build PRs, building with the PR id in progress (a build PR during Build and Verify, a cleanup PR during Cleanup), idle when waiting or done.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -477,7 +477,7 @@
         },
         {
           "name": "update_pr",
-          "description": "Live experiments only, after approval. Link each PR as soon as it opens; GitHub reports its status from then on. Before a PR exists, status may be planned, building or blocked.",
+          "description": "Live experiments only, during Build and Verify. Link each build PR as soon as it opens; GitHub reports its status from then on. Before a PR exists, status may be planned, building or blocked. Merged PRs never move the step; the person approves each step.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -527,7 +527,7 @@
         },
         {
           "name": "update_flag",
-          "description": "Live experiments only, after approval. Report a flag from the plan: created off at 0% in your flag tool, then in_code once its exact name is used in code. Link its page. Never change a rollout percentage.",
+          "description": "Live experiments only, during Build and Verify. Report a flag from the plan: created off at 0% in your flag tool, then in_code once its exact name is used in code. Link its page. Never change a rollout percentage.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -580,7 +580,7 @@
         },
         {
           "name": "report_check",
-          "description": "Live experiments only, once every PR has merged. Report one Verify check with evidence: flags exist and are off, exposure and success events fire as defined and carry the variant, and the owner-only smoke test. A fail blocks Verify until you fix it and report a pass.",
+          "description": "Live experiments only, during Verify, after the person approves the build. Report one check with evidence: flags exist and are off, exposure and success events fire as defined and carry the variant, and the owner-only smoke test. A fail blocks Verify until you fix it and report a pass.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -630,7 +630,7 @@
         },
         {
           "name": "record_rollout",
-          "description": "Live experiments only, after Verify. Record the rollout you read in your flag tool after the owner set it. You never set it. 0 after launch records that the owner stopped.",
+          "description": "Live experiments only, during Launch and Monitor, after the person approves Verify. Record the rollout you read in your flag tool after the owner set it. You never set it. Recording doesn’t start monitoring; the person does. 0 after launch records that the owner stopped.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -664,7 +664,7 @@
         },
         {
           "name": "record_results",
-          "description": "Live experiments only, once a rollout is recorded. Report the latest telemetry: participants and conversions for every variant, guardrails and the split check. Never call a winner before the stopping rule is met.",
+          "description": "Live experiments only, during Monitor, after the person starts monitoring. Report the latest telemetry: participants and conversions for every variant, guardrails and the split check. Never call a winner before the stopping rule is met.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -771,7 +771,7 @@
         },
         {
           "name": "conclude",
-          "description": "Live experiments only, once the stopping rule is met or the owner stopped. Recommend an outcome with a short summary and a Discussion draft that compares B vs A and C vs A separately and states uncertainty. The person decides.",
+          "description": "Live experiments only, during Conclude, after the person moves there. Recommend an outcome with a short summary and a Discussion draft that compares B vs A and C vs A separately and states uncertainty. The person decides.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -811,8 +811,188 @@
           }
         },
         {
+          "name": "set_discussion",
+          "description": "Record where the results Discussion goes, as the owner told you: a repo they chose and its Discussion category. Never guess or default it. Shown in the canvas before the owner decides, and final once they do. Works in the findings demo too, where nothing is posted.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The revision returned by get_state."
+              },
+              "repo": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 140,
+                "description": "owner/name, e.g. octo-org/experiments."
+              },
+              "category": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "description": "The Discussion category, e.g. Experiment learnings."
+              }
+            },
+            "required": [
+              "revision",
+              "repo",
+              "category"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "update_discussion",
+          "description": "Live experiments only, during Cleanup, after the owner’s decision. Report publishing the results Discussion to the chosen repo and category: publishing, then published with its URL on that repo, or failed with a note so the owner sees it and you retry.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The revision returned by get_state."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "publishing",
+                  "published",
+                  "failed"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "Required for published: https://<github host>/<owner>/<repo>/discussions/<number> on the chosen repo."
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 140,
+                "description": "Optional short status line, e.g. why publishing failed."
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "propose_cleanup",
+          "description": "Live experiments only, during Cleanup, after the owner’s decision. List the cleanup PRs you are opening for that decision, in order. An empty list means none are needed. Re-proposing keeps links by id. Iterate ships no variant: keep A and remove the rest.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The revision returned by get_state."
+              },
+              "prs": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][\\w-]{0,31}$",
+                      "description": "Short id, e.g. remove-b."
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "description": "Conventional commit title."
+                    },
+                    "summary": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "A",
+                        "B",
+                        "C"
+                      ],
+                      "description": "Optional: the variant this PR keeps or removes."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "prs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "update_cleanup",
+          "description": "Live experiments only, during Cleanup. Link each cleanup PR as soon as it opens; GitHub reports its status from then on. Before a PR exists, status may be planned, building or blocked. The owner merges them and retires the flags in your flag tool.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The revision returned by get_state."
+              },
+              "prId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][\\w-]{0,31}$",
+                "description": "Short id from propose_cleanup."
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "https://<github host>/<owner>/<repo>/pull/<number>"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "planned",
+                  "building",
+                  "blocked"
+                ],
+                "description": "Only before the PR has a URL."
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 140,
+                "description": "Optional short status line. Empty or null clears it."
+              }
+            },
+            "required": [
+              "prId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
           "name": "decide",
-          "description": "Record a decision the person made in chat; never decide on your own. build approves the build plan. In a live experiment, ship-B, ship-C, keep and iterate record their choice after your conclusion. The findings demo also has start, hold, expand, stop and repeat.",
+          "description": "Ask the owner to approve a step; never decide on your own. Chemist asks the owner in a native dialog, in the findings demo too, and records only their own Yes; without one it returns needs_canvas, a Not now returns declined, another open dialog returns busy and a change while it was open returns stale. Gates: build approves the plan, to-verify, to-launch, to-monitor and to-conclude each approve leaving a step, ship-B, ship-C, keep and iterate are the owner’s decision and authorize publishing the Discussion and opening cleanup PRs (set_discussion first), and sign-off finishes after cleanup. The findings demo uses start for Launch → Monitor, stop for Monitor → Conclude, plus hold, expand and repeat, and only keep or iterate.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -825,15 +1005,20 @@
                 "type": "string",
                 "enum": [
                   "build",
+                  "to-verify",
+                  "to-launch",
+                  "to-monitor",
+                  "to-conclude",
                   "start",
                   "hold",
                   "expand",
                   "stop",
-                  "repeat",
                   "ship-B",
                   "ship-C",
                   "keep",
-                  "iterate"
+                  "iterate",
+                  "sign-off",
+                  "repeat"
                 ]
               }
             },

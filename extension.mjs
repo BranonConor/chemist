@@ -35,16 +35,21 @@ const handlers = {
   record_rollout: (lab, input) => lab.recordRollout(input),
   record_results: (lab, input) => lab.recordResults(input),
   conclude: (lab, input) => lab.conclude(input),
-  decide: (lab, input) => lab.decide(input),
+  set_discussion: (lab, input) => lab.setDiscussion(input, 'Chat'),
+  update_discussion: (lab, input) => lab.updateDiscussion(input),
+  propose_cleanup: (lab, input) => lab.proposeCleanup(input),
+  update_cleanup: (lab, input) => lab.updateCleanup(input),
+  // A live gate asks the owner in Copilot's own dialog; the caller can't answer for them.
+  decide: (lab, input, {session}) => lab.decide(input, asker(session)),
   inspect_participant: (lab, {number}) => lab.participant(number),
 }
 
 function handler(run) {
-  return async ({instanceId, input}) => {
+  return async ({instanceId, input, session}) => {
     const panel = panels.get(instanceId)
     if (!panel) throw new CanvasError('closed', 'Reopen Chemist to access this experiment.')
     try {
-      return await run(panel.lab, input ?? {})
+      return await run(panel.lab, input ?? {}, {session})
     } catch (error) {
       if (error instanceof LabError) throw new CanvasError(error.code, error.message)
       throw error
@@ -55,6 +60,11 @@ function handler(run) {
 // Approving a live plan in the canvas starts the agent with one message. Without
 // session.send, the canvas shows the prompt to paste into chat instead.
 const messenger = session => typeof session?.send === 'function' ? prompt => session.send({prompt}) : null
+
+// The host's native choice dialog, when it has one. It returns null when the owner dismisses it.
+const asker = session => session?.capabilities?.ui?.elicitation && typeof session.ui?.select === 'function'
+  ? (message, options) => session.ui.select(message, options)
+  : null
 
 const [declaration] = manifest.canvases
 
@@ -69,10 +79,7 @@ const canvas = createCanvas({
       if (!experiments.has(id)) experiments.set(id, openLab(session.workspacePath, id))
       const lab = experiments.get(id)
       lab.connect(messenger(session))
-      const select = session.capabilities.ui?.elicitation
-        ? (message, options) => session.ui.select(message, options)
-        : null
-      const host = await startServer(lab, select)
+      const host = await startServer(lab, asker(session))
       panels.set(instanceId, {id, lab, host, unwatch: lab.watch(ghView)})
     }
     return {title: 'Chemist', url: panels.get(instanceId).host.url}

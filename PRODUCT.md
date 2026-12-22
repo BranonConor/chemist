@@ -20,7 +20,13 @@ An experiment belongs to one Copilot conversation, not a repository. The canvas 
 
 ## Capabilities and Constraints
 
-Draft the brief from one chat message, with screenshots copied onto the design cards and prototype links on the variants. Keep titles, goals, metrics, names and PR titles to short plain-language templates. Copilot proposes a build plan before any code: the PRs in order, each with a size read. Flag a PR that is really a new feature and suggest a smaller test. Build only after the person approves, in the canvas or in chat; Copilot never approves its own plan. Then show each real PR's GitHub status, who it waits on and which one Copilot is building now, plus each flag Copilot creates off, and say when Copilot hasn't reported in a while. Verify lists Copilot's checks of flags and telemetry with evidence, then asks the person whether each shipped design looks right next to its reference. Launch recommends a first percentage; the owner sets it in their flag tool and Copilot confirms what it reads. Monitor shows rates, differences with 95% intervals, guardrails, the split and progress against a stopping rule fixed before launch, and never names a winner early. Conclude shows Copilot's recommendation and Discussion draft; the person chooses Ship, Keep A or Iterate. The demo shows the same steps with a synthetic roster: verify the deployed build with enrollment off, distinguish merged from deployed changes, invite 3% and then 30% of a synthetic staff roster only on approval, keep assignment fixed when widening enrollment, keep the rehearsal and previews out of results, and produce Discussion and cleanup drafts without publishing them. The interface reads as the production tool in both modes, and a live experiment never shows simulated enrollment or results. Chemist never changes a flag; every rollout belongs to the owner.
+Draft the brief from one chat message, with screenshots on the design cards and prototype links on the variants. Keep titles, goals, metrics, names and PR titles short and plain. The skill tells Copilot when to signal work, record evidence and pause. Every method step stops for human approval, including final sign-off. Readiness never moves the experiment forward on its own.
+
+Build starts with a separate plan approval. Show the size of each PR, a smaller alternative for large changes, disabled flags, the current PR and who it waits on. Verify shows flag and telemetry evidence, then the shipped designs beside their references for review. Launch recommends a first percentage; only the owner controls targeting and rollout. Monitor shows rates, differences with 95% intervals, guardrails, the split and progress against a stopping rule fixed before launch.
+
+Conclude shows the evidence, recommendation, Discussion destination and what happens next. The person chooses Ship, Keep A or Iterate. Only after authorization does Copilot publish the results in the chosen repository and open cleanup PRs. Link the Discussion with Results. Track real cleanup work in a sixth method step, not a separate list of drafts. Leave merges and flag retirement to the owner.
+
+The demo keeps every step local, including publication and cleanup. Use a synthetic roster, distinguish merge from deployment, and preserve assignments when widening the pilot. Keep rehearsal and preview visits out of results. Never mix simulated and live evidence.
 
 ## Brand Commitments
 
@@ -34,7 +40,7 @@ Use the same inked carbon rings across designs, results and unlocked Experiment 
 - Order the page as brief, Experiment method, then Resources, with one shared section heading.
 - Give every design the same card: a Control or Experimental badge, one picture and its links. Status belongs to the Experiment method.
 - Expand the current checkpoint. Show evidence for earlier work and the reason later stages are locked.
-- Let Copilot do the work; keep every human gate human. Approval, how it looks, rollout and the outcome come only from the person, in the canvas or in plain words in chat. Never infer them from successful checks or from Copilot itself.
+- Let Copilot do the work; keep every human gate human. Never infer approval from successful checks, elapsed time or Copilot itself.
 - Make each step reversible or preserve its history.
 - Use the same saved state for both ways of deciding.
 - Never mistake a rehearsal or the demo for evidence of customer preference.

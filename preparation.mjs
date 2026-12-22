@@ -242,8 +242,9 @@ function describe(moves, from, to, verb, single = verb) {
 }
 
 // One release event per write, so a restart picks up at the first outstanding
-// step. Only the lab, never a client, can run these steps.
-export function prepareNext({release, plan}) {
+// step. Only the lab, never a client, can run these steps. With deploy off, merged
+// PRs wait for the person to approve the build before they deploy.
+export function prepareNext({release, plan}, {deploy = true} = {}) {
   const {prs, candidate} = release
   if (prs.every(pr => pr.status === 'deployed')) {
     const rehearsal = verify(release.deployed, plan)
@@ -267,7 +268,7 @@ export function prepareNext({release, plan}) {
     } else if (status === 'failed') {
       status = 'checks'
       fixed = true
-    } else if (status === 'merged') {
+    } else if (status === 'merged' && deploy) {
       status = 'deployed'
       if (arms.includes(pr.id)) {
         deployed.designs[pr.id] = candidate.designs[pr.id]
